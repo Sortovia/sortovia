@@ -31,6 +31,14 @@ You need:
 
 That's all. A phone, a TMDb key and Real-Debrid are optional extras, and you can ignore them to begin with.
 
+**New to Kodi on an Xbox?**
+- Kodi is free in the **Microsoft Store** on the Xbox. Install it and open it once before you start.
+- Plug your USB drive into the Xbox. Use a drive formatted as **exFAT** or **NTFS**. Kodi can't see a drive the Xbox
+  wants to format for games, so if the Xbox offers to format it, say no.
+- On the controller: **A** selects, **B** goes back, and the **Menu** button (three lines) opens extra options on the
+  highlighted item. When Kodi asks you to type, an on-screen keyboard appears; a USB keyboard plugged into the Xbox works too.
+- Kodi's **Settings** is the gear icon at the top left of Kodi's home screen.
+
 Sortovia is built and tested on **Kodi 21 on an Xbox One S**. It uses Kodi's own file functions, so it should work on
 other devices, but they haven't been tested yet. Try it on a few files first.
 
@@ -39,16 +47,21 @@ other devices, but they haven't been tested yet. Try it on a few files first.
 ## Install it (about 5 minutes)
 
 1. In Kodi, go to **Settings → System → Add-ons** and turn on **Unknown sources**. Choose **Yes** at the warning.
-2. Go to **Settings → File manager → Add source**. Select the box that says `<None>`, type this address, and name it `kodirepo`:
+   (If you only see a few settings, change the level at the bottom left of that screen from *Basic* to *Standard*.)
+2. Go back to **Settings → File manager → Add source**. Select the box that says `<None>`, type this address exactly,
+   and choose **OK**:
 
    ```
    https://akaguyver.github.io/kodi-repo/
    ```
 
-3. Go to **Settings → Add-ons → Install from zip file → kodirepo** and pick **`script.kodisorter-x.y.z.zip`**.
-4. Recommended: go to **Add-ons → Install from repository → Kodi Add-on repository → VFS add-ons → Archive support**.
-   Without it, `.rar` and `.7z` files can't be unpacked.
-5. Open **Sortovia** from **Add-ons → Program add-ons**.
+   In the box below it, name it `kodirepo`, then choose **OK** again.
+3. Go back to **Settings → Add-ons → Install from zip file**. If a warning appears, choose **Yes**. Pick **kodirepo**, then
+   the file that starts with **`script.kodisorter-`** (for example `script.kodisorter-2.3.20.zip`). Wait for the
+   "Add-on installed" message in the top right.
+4. Recommended: in the same Add-ons screen, choose **Install from repository → Kodi Add-on repository → VFS add-ons →
+   Archive support → Install**. Without it, `.rar` and `.7z` files can't be unpacked.
+5. Go back to Kodi's home screen and open **Add-ons → Program add-ons → Sortovia**. The welcome screen starts.
 
 From then on, Sortovia offers its own updates when it opens. You can turn that off in its settings.
 
@@ -57,12 +70,18 @@ From then on, Sortovia offers its own updates when it opens. You can turn that o
 ## Your first sort
 
 The first time it opens, a welcome screen asks a few short questions: what device this is, what you want to sort, your
-language, whether you already have library folders, and whether you want to use a phone. You can change every answer later
-in **Help**.
+language, whether you already have library folders, and whether you want to use a phone. If you say yes to the phone, it
+shows a QR code for the free **Sortovia Helper** phone app (see *Optional: use a phone* below). You can change every answer
+later in **Settings → Help → Welcome screen**, and the QR code is in **Settings → Help → Get the phone app**.
+
+**Getting around.** A side bar on the left is always there: **Home**, **Search**, **Downloads**, **Transfer / sort**,
+**Music**, **Library** and **Settings**. Press Left to reach it and Right to go back to the page. **Y** opens Search and
+**X** opens Downloads from anywhere; **B** goes back. A mouse and keyboard work too. Home shows the search box, what's
+downloading, what just arrived in your library, and the switch that moves finished downloads by themselves.
 
 Then:
 
-1. Open **Downloads → Transfer and sort → Choose folders and choices**.
+1. Open **Transfer / sort → Choose folders and choices**.
 2. **Where are the downloads?** Pick a folder or drive.
 3. **Where do they go?** Pick the drive that holds your library (for example `E:\`), or your Movies or TV folder.
 4. Answer the questions about better copies, audio language, NFOs, subtitles and leftovers. If you're unsure, the first
@@ -73,7 +92,7 @@ Then:
 ### Then show Kodi the new folders
 
 Kodi only lists folders you've added as sources. Add **each folder on its own**. In Sortovia,
-**Help → How to add your folders to Kodi** has the steps for your device.
+**Settings → Help → Add your folders to Kodi** has the steps for your device.
 
 | Folder | Where to add it | "This directory contains" |
 |---|---|---|
@@ -139,17 +158,43 @@ password once.
 |---|---|---|---|
 | Import files from the phone | Yes | Yes | Experimental |
 | Copy logs to the phone | Yes | Yes | Experimental |
-| Download from YouTube | No | Yes | No |
+| Download from YouTube | Yes | Yes | No |
 | Setup | Install one app | Paste one command | Terminal app |
 
-### Android: the companion app (easiest)
+### Android: the Sortovia Helper app (easiest)
 
-The Sortovia companion app sets up Kodi Share for you, with no commands to type.
+Sortovia Helper is a free Android app. It shares the phone's **Download** folder with Kodi, with no commands to type.
+It isn't on the Play Store, so Android asks you to allow it once.
 
-1. On the phone, open **akaguyver.github.io/kodi-repo/app** and follow the steps to install it.
-2. Open it and allow the **Phone settings** it asks for.
-3. Tap **Start sharing**. That's all it takes to start the share, and the app shows the password.
-4. In Sortovia, choose **Downloads → Transfer and sort → Choose folders and choices → My phone over Wi-Fi**, and type the password.
+**Install it**
+
+1. On the phone, open this address in the browser (or, in Sortovia, open **Settings → Help → Get the phone app** and
+   point the phone's camera at the QR code on the TV):
+
+   ```
+   akaguyver.github.io/kodi-repo/app
+   ```
+
+2. Tap **Download the app**. When it finishes, tap the downloaded file (or find it in **My Files → Downloads**).
+3. If Android says it can't install apps from this source, tap **Settings**, turn on **Allow from this source**, then go back
+   and tap **Install**.
+4. On a **Samsung** phone, if it's blocked by **Auto Blocker**, turn that off in **Settings → Security and privacy → Auto
+   Blocker**, install, then turn it back on.
+5. If **Play Protect** warns about an unknown app, tap **More details → Install anyway**. It warns because the app isn't
+   from the Play Store.
+
+**Use it**
+
+1. Open **Sortovia Helper**. Under **Phone settings**, tap each one and allow it: access to all files (so Kodi can see your
+   Download folder), notifications, and running in the background (so copies don't stop).
+2. Put the Xbox and the phone on the **same Wi-Fi**. Or turn on the phone's **Mobile hotspot** and connect the Xbox to it
+   (Xbox **Settings → General → Network settings**).
+3. Tap **Start sharing**. The app shows a password. The user name is always `kodi`.
+4. In Sortovia, choose **Transfer / sort → Choose folders and choices**. At *Where are the downloads?* choose
+   **My phone over Wi-Fi**, and type the password from the app. Sortovia finds the phone by itself and remembers the password.
+
+Anything you put in the phone's **Download** folder can now be sorted straight into your library. Leave the app sharing
+while files copy. The app updates itself: it offers new versions when they come out.
 
 ### Android: Termux (also gives you YouTube downloads)
 
@@ -171,7 +216,7 @@ The Sortovia companion app sets up Kodi Share for you, with no commands to type.
 4. In Sortovia, choose **My phone over Wi-Fi** and type the password.
 
 To stop it, type `kodi-share stop` in Termux. To see the password again, type `kodi-share password`. Use only one share at a time:
-stop `kodi-share` before using the companion app.
+stop `kodi-share` before using the Sortovia Helper app.
 
 For a USB drive plugged into an Android phone, use the *primitive ftpd* app from F-Droid, and choose "USB drive on the phone" in Sortovia.
 
@@ -201,7 +246,7 @@ If it doesn't work, please send a problem report so it can be fixed.
 
 ### Download from YouTube
 
-For now, YouTube downloads need the Android Termux setup above. Only download videos you're allowed to keep: your own, or ones the
+YouTube downloads work with the Sortovia Helper app or the Android Termux setup above. Only download videos you're allowed to keep: your own, or ones the
 creator permits. YouTube only allows downloads from a signed-in browser, so this needs your browser's cookies.
 
 > **Your cookies file works like a password for your Google account.** Consider using a spare account. Automated downloading
@@ -219,13 +264,16 @@ creator permits. YouTube only allows downloads from a signed-in browser, so this
 
 1. Open a **private tab**, sign in to youtube.com, and use the extension to export the cookies for that site, in Netscape format, into **Download**.
 2. Close the tab without signing out.
-3. In Termux, start Kodi Share by typing `kodi-share`. If it's already running, type `kodi-share stop` first. It finds the cookies file and
-   moves it out of the shared folder to keep it private.
+3. **With Sortovia Helper:** keep sharing on. The app finds the cookies file the next time Sortovia talks to it, and moves it
+   out of the shared folder to keep it private. **With Termux:** start Kodi Share by typing `kodi-share`. If it's already
+   running, type `kodi-share stop` first.
 
 Repeat this export if downloads start failing.
 
-**Download.** In Sortovia, open **YouTube**. You can search or type a link, follow **Downloads**, choose the quality and result order, then choose
-**Sort the finished downloads**.
+**Download.** In Sortovia, open **Search**, choose **YouTube** or **Both**, and tick the videos you want, then **Download the
+ticked**. A YouTube link or playlist works too: paste it in the search box or use **Paste a link**. Follow them in
+**Downloads**. Quality and cookies are in **Settings → YouTube**. Finished videos move into your library by themselves when
+**Move finished downloads** is on, or choose **Downloads → Move finished to library**.
 
 ---
 
@@ -243,6 +291,10 @@ TV episodes wrongly listed as movies. Sortovia never deletes your video files fo
 
 **Kodi closed in the middle of a sort.** Open Sortovia and choose **Resume**.
 
+**The Sortovia Helper app won't install.** Follow the steps under *Install it* in the phone section: allow installing from
+your browser (or My Files), turn off Samsung's Auto Blocker for a moment, and choose **More details → Install anyway** if Play
+Protect warns.
+
 **Sortovia can't find the phone.** Check the share is running on the phone and that both devices are on the same Wi-Fi or
 hotspot. A VPN on the phone can get in the way. If it still can't find it, type the phone's address when asked.
 
@@ -252,7 +304,7 @@ it has no audio in your language, or a better copy already exists.
 **The Firefox extension won't install.** Use the exact steps under *Download from YouTube*, including **Download link** and
 **Install extension from file**.
 
-**Something else.** Use **Help → Send a problem report to the developer**. Sortovia removes passwords, keys and addresses from
+**Something else.** Use **Settings → Help → Send a problem report**. Sortovia removes passwords, keys and addresses from
 Kodi's log, shows you exactly what's in it, and only sends it if you agree. It goes on paste.kodi.tv, Kodi's public log site, and can include
 file and folder names. Then scan the QR code with your phone to send the developer the link, which needs a free GitHub account.
 
@@ -289,9 +341,10 @@ saved details and enter them again, and your files aren't affected. Without a pa
   language can be renamed to your language, including Russian titles written in Latin letters. You can turn this off in Settings.
 - OVAs, specials, and opening/ending credits clips go to Season 00, which is Kodi's Specials.
 - Music (`.mp3`, `.flac`, `.m4a`, `.ogg`, `.opus` and more) goes to `Music\Artist\Album\`, named from the file's tags, then its folders. Albums by several artists go under `Various Artists`, and cover art moves with the album. Songs already in folders inside an artist's folder, podcasts, audiobooks, recordings and songs with no artist are left alone. Add `Music` to Kodi under **Music → Files → Add music**.
-- **Fix music tags (MP3)**, in *File*, updates tags to ID3v2.4 and gives each album one album artist and each collaboration an `ARTISTS` tag. Then Kodi shows one album, listed under each artist if **Settings → Media → Music → Show song and album artists** is on. You see every change first, and can undo it. **Set album art from folders** uses the picture in an album's folder when Kodi shows no art.
+- **Fix music tags (MP3)**, in **Music**, updates tags to ID3v2.4 and gives each album one album artist and each collaboration an `ARTISTS` tag. Then Kodi shows one album, listed under each artist if **Settings → Media → Music → Show song and album artists** is on. You see every change first, and can undo it. **Music → Cover and artist art → Set album art from folders** uses the picture in an album's folder when Kodi shows no art.
+- **Find genres (dry run)**, in **Music**, looks up tracks on Discogs and Last.fm, then lets you choose from your own genre list for each artist or single track. Orange came from Discogs, teal from Last.fm, and half of each from both, which start on. Your choices are saved and the report shows what each track would get. It changes no music files. Add your Discogs token, Last.fm key and genre list in Settings > Music genres.
 - Comics (`.cbz/.cbr/.cb7/.cbt`, plus PDFs/EPUBs inside a "Comics" or "Manga" folder) go to `Comics\Series\`.
-  `.cbr` comics become `.cbz`, which Kodi opens much faster. The Comics menu also tidies an existing Comics folder and
+  `.cbr` comics become `.cbz`, which Kodi opens much faster. **Library → Comics** converts the ones already there and
   can turn pages for a monitor stood on its side.
 - **Tutorials** go to `Tutorials\<program>\` and keep their original names. A video counts as a tutorial when its name says so
   ("tutorial", "full course", "for beginners" and similar), when it sits in a `Tutorials\<program>` folder, or when it comes
@@ -318,31 +371,33 @@ saved details and enter them again, and your files aren't affected. Without a pa
 - It can sort a drive in place, leaving files already in their place untouched.
 
 **Real-Debrid** (optional, needs a premium account)
-- Sign in with a QR code or a code on your phone. Pick from your Real-Debrid torrents, add a magnet link, or unlock a file-host
-  link. Files download to `Downloads\Real-Debrid` on the library drive, then *Sort the Real-Debrid downloads* files them.
+- Sign in with a QR code or a code on your phone. **Search** finds torrents and YouTube together; ticked torrents go to
+  Real-Debrid. **Paste a link** takes a magnet link, a file-host link or a web page of links. Your Real-Debrid torrents, feeds and
+  recent downloads are in **Downloads → Real-Debrid lists**. Finished files move into your library by themselves, or with
+  **Downloads → Move finished to library**.
 - **Automatic downloads:** anything you send to Real-Debrid downloads by itself as soon as it's ready. It works in the
-  background, and carries on the next time you open Sortovia if Kodi was closed. The top of the menu shows progress and Stop.
+  background, and carries on the next time you open Sortovia if Kodi was closed. Home and Downloads show its progress; select it there to pause or stop.
 - **My releases:** add the RSS, Atom or JSON feed of your own uploads from any site you use, then tick releases to get them.
   Sortovia includes no sites and sends no searches: it reads only the feeds you add and filters them on your device. Feed
   addresses often contain a private key, so treat them like passwords. Only fetch what you have the right to download, and check
   your site's rules, because some private trackers don't allow debrid services.
 
 **Library extras**
-- *Library → Backups → Back up the library now*: Kodi's library export (with watched marks) plus its database file, saved on the library drive
-  (`_Kodi library backups`) and your phone if you use one. Sortovia only backs up the library when changes have been made to it. It warns you if the library suddenly shrinks. *Restore a backup* gets one
+- *Library → Maintenance → Back up now*: Kodi's library export (with watched marks) plus its database file, saved on the library drive
+  (`_Kodi library backups`) and your phone if you use one. Sortovia only backs up the library when changes have been made to it. It warns you if the library suddenly shrinks. *Restore the video library* gets one
   ready for Kodi's Import library.
-- *Clean TV library / Clean movie library*: removes entries that are in the wrong library, never files.
+- *Library → Clean the library* (TV, Movies or Music): removes entries that are in the wrong library, never files.
 - *Find missing episodes*: compares your TV library with TVmaze and lists aired episodes you don't have.
 - *Where to watch*: says per season whether a show is on your services, free with ads, on another subscription, or available to
   buy or rent. It uses TMDb's data and needs a free TMDb key.
-- *Free up space*: shows what's using the device's storage and clears leftovers.
+- *Transfer / sort → Free up space*: shows what's using the device's storage and clears leftovers.
 - *View a text / NFO file*: reads old DOS-style NFO art correctly.
 
 ---
 
 ## Version history
 
-In Sortovia: **Help → Version history**.
+In Sortovia: **Settings → Help → Version history**.
 
 ## How it's built
 

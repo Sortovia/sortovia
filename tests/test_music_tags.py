@@ -273,13 +273,157 @@ class WholeTool(unittest.TestCase):
                 test.choices.append(title)
                 return test.mode if title.startswith("Fix music") else 0
             def yesno(s, title, text, **k):
+                if text.startswith("Write the genres"):
+                    test.asked_to_write = text
+                    return test.write_genres
                 test.said.append(text)
                 return True
         self.dlg = Dlg()
+        self.write_genres = False
+        self.asked_to_write = ""
 
     def read(self, name):
         with open(os.path.join(self.folder, name), "rb") as f:
             return f.read()
+
+    def genre_run(self, screen_answers, picks=None, lastfm=True, folder=None):
+        """One dry run with the screen answering in turn. Returns what was asked of the internet."""
+        import json
+        import musicart
+        import screens
+        from unittest import mock
+        d = self.d
+        songs = [{"file": "01 - Song.mp3", "folder": folder or self.root, "artist": "Band", "album": "Record", "title": "Song", "genres": "Rock"}]
+        replies = {"database/search": {"results": [{"title": "Band - Record", "style": ["Riddim"], "genre": ["Funk / Soul"], "format": ["File"]}]},
+                   "track.gettoptags": {"error": 6}, "artist.gettoptags": {"toptags": {"tag": [{"name": "riddim", "count": 100}, {"name": "punk", "count": 50}]}}}
+        asked, shown = [], []
+
+        def fetch(url, headers=None):
+            asked.append(url)
+            return json.dumps(next(v for k, v in replies.items() if k in url)).encode()
+
+        def screen(title, subtitle, names, kinds, chosen, one_track=True):
+            shown.append((title, names, kinds, list(chosen)))
+            return screen_answers.pop(0)
+        for f in (d.GENRE_LOOKUPS, d.GENRE_FILE, d.GENRE_ARTISTS):
+            self.addCleanup(d.save_cache, d.data_file(f), {}, False)
+        d.save_cache(d.data_file(d.GENRE_LOOKUPS), {}, False)
+        d.save_cache(d.data_file(d.GENRE_FILE), {"lastfm": "k", "discogs": "t"} if lastfm else {}, False)
+        d.save_cache(d.data_file(d.GENRE_ARTISTS), picks or {}, False)
+        before = self.read("01 - Song.mp3")
+        with mock.patch.object(musicart, "genre_songs", lambda path: songs), \
+                mock.patch.object(d.backup, "newest_db", lambda kind: ("MyMusic.db", 0)), \
+                mock.patch.object(d, "_fetch_python", fetch), mock.patch.object(screens, "pick_genres", screen), \
+                mock.patch.object(d.time, "sleep", lambda s: None):
+            self.assertEqual(d.genre_dry_run(self.dlg), 1)
+        if not self.write_genres:
+            self.assertEqual(self.read("01 - Song.mp3"), before)
+        return asked, shown
+
+    def test_genre_screen_colours_starts_both_on_and_saves_without_changing_files(self):
+        d = self.d
+        asked, shown = self.genre_run([("save", ["Riddim", "Funk"])])
+        title, names, kinds, chosen = shown[0]
+        self.assertEqual(title, "Band")
+        self.assertEqual(kinds["Riddim"], "both")
+        self.assertEqual(kinds["Funk"], "discogs")
+        self.assertEqual(kinds["Punk"], "lastfm")
+        self.assertEqual(kinds["House"], "none")
+        self.assertEqual(names[:2], ["Rock", "Riddim"])  # what's in the tags first, then what both sources found
+        self.assertEqual(chosen, ["Riddim", "Rock"])  # both sources agree on Riddim; Rock is already in its tag
+        self.assertIn("Would write: Riddim / Funk", self.said[-1])
+        self.assertIn("no files were changed", self.said[-1])
+        self.assertEqual(d.load_cache(d.data_file(d.GENRE_ARTISTS))["band"]["genres"], ["Riddim", "Funk"])
+
+    def test_chosen_genres_are_written_and_can_be_undone(self):
+        import id3write
+        before = self.read("01 - Song.mp3")
+        self.write_genres = True
+        self.genre_run([("save", ["Riddim", "Funk"])], folder=self.folder.rstrip("/\\") + "/")
+        self.assertIn("into 1 MP3 files", self.asked_to_write)
+        frames = id3write.parse(self.read("01 - Song.mp3")[:id3write.tag_size(self.read("01 - Song.mp3")[:10])])[1]
+        self.assertEqual(id3write.text_values(frames, "TCON"), ["Riddim / Funk"])
+        self.assertTrue(self.read("01 - Song.mp3").endswith(before[id3write.tag_size(before[:10]):]))  # the audio is the same
+        self.assertIn("Wrote genres into 1 of 1 files", self.said[-1])
+        self.assertEqual(self.d.undo_music_tags(self.dlg), 1, self.said)
+        self.assertEqual(self.read("01 - Song.mp3"), before)
+
+    def test_saved_choices_come_back_and_lookups_are_not_repeated(self):
+        first, _ = self.genre_run([("save", ["Punk"])])
+        d = self.d
+        cached = d.load_cache(d.data_file(d.GENRE_ARTISTS))
+        self.assertEqual(len(first), 6)  # Discogs, Last.fm twice, Apple Music, Deezer, Audius
+        _, shown = self.genre_run([("skip", ["Punk"])], picks=cached)
+        self.assertEqual(shown[0][3], ["Punk"])
+
+    def test_skipping_writes_nothing_even_when_sources_agree(self):
+        self.genre_run([("skip", ["Riddim"])])
+        self.assertIn("Artist not reviewed", self.said[-1])
+        self.assertNotIn("Would write", self.said[-1])
+
+    def test_one_track_gets_its_own_genres(self):
+        self.genre_run([("track", ["Riddim"]), ("save", ["Jungle"]), ("save", ["Riddim"])])
+        self.assertIn("Would write: Jungle", self.said[-1])
+        d = self.d
+        saved = d.load_cache(d.data_file(d.GENRE_ARTISTS))["band"]
+        self.assertEqual(saved["genres"], ["Riddim"])
+        self.assertEqual(saved["tracks"], {"song": ["Jungle"]})
+
+    def test_skipping_an_artist_drops_a_track_change_made_on_its_screen(self):
+        d = self.d
+        saved = {"band": {"name": "Band", "genres": ["Punk"], "tracks": {}}}
+        self.genre_run([("track", ["Punk"]), ("save", ["Jungle"]), ("skip", ["Punk"])], picks=saved)
+        self.assertEqual(d.load_cache(d.data_file(d.GENRE_ARTISTS)), saved)
+
+    def test_kodis_own_list_stands_in_if_the_screen_fails(self):
+        import screens
+        from unittest import mock
+        d = self.d
+        seen = {}
+        self.dlg.multiselect = lambda title, rows, preselect=None: seen.update(rows=rows, on=preselect) or [0]
+        with mock.patch.object(screens, "pick_genres", side_effect=RuntimeError("no window")):
+            outcome = d._choose_genres(self.dlg, "Band", "", {"Riddim": {"discogs", "lastfm"}, "Funk": {"discogs"}}, None, True, ["Funk", "Riddim", "Rock"])
+        self.assertEqual(outcome, ("save", ["Riddim"]))
+        self.assertEqual(seen["on"], [0])
+        self.assertIn("FFF09A58", seen["rows"][0])
+        self.assertIn("FF49C6CD", seen["rows"][0])
+        self.assertEqual(seen["rows"][2], "Rock")
+
+    def test_a_dropped_connection_is_tried_again(self):
+        from unittest import mock
+        from urllib.error import URLError
+        d = self.d
+        replies = [URLError("name resolution"), URLError("name resolution"), b"{}"]
+
+        def flaky(url, headers=None):
+            reply = replies.pop(0)
+            if isinstance(reply, Exception):
+                raise reply
+            return reply
+        with mock.patch.object(d, "_fetch_python", flaky), mock.patch.object(d.time, "sleep", lambda s: None):
+            self.assertEqual(d._genre_fetch("u", {}), b"{}")
+        replies[:] = [URLError("down")] * (d.GENRE_RETRIES + 1)
+        with mock.patch.object(d, "_fetch_python", flaky), mock.patch.object(d.time, "sleep", lambda s: None):
+            with self.assertRaises(URLError):
+                d._genre_fetch("u", {})
+
+    def test_genre_songs_reads_kodis_columns(self):
+        import musicart
+        import sqlite3
+        path = os.path.join(tempfile.mkdtemp(), "m.db")
+        self.addCleanup(shutil.rmtree, os.path.dirname(path), True)
+        conn = sqlite3.connect(path)
+        conn.executescript("""CREATE TABLE path (idPath INTEGER PRIMARY KEY, strPath TEXT);
+            CREATE TABLE album (idAlbum INTEGER PRIMARY KEY, strAlbum TEXT);
+            CREATE TABLE song (idSong INTEGER PRIMARY KEY, idPath INTEGER, idAlbum INTEGER, strFileName TEXT,
+                               strArtistDisp TEXT, strTitle TEXT, strGenres TEXT);
+            INSERT INTO path VALUES (1, 'D:/Music/');
+            INSERT INTO album VALUES (1, 'Record');
+            INSERT INTO song VALUES (1, 1, 1, 'a.flac', 'Band', 'Song', 'Jungle');""")
+        conn.commit()
+        conn.close()
+        self.assertEqual(musicart.genre_songs(path), [{"file": "a.flac", "folder": "D:/Music/", "artist": "Band",
+                                                       "album": "Record", "title": "Song", "genres": "Jungle"}])
 
     def test_fix_then_undo(self):
         self.d._update_music_library = lambda folders, stage, start=0: self.scanned.append(list(folders)) or "All done."

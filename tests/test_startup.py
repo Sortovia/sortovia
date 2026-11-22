@@ -1,4 +1,5 @@
-"""Start-up: splash, update check that Cancel skips, logs in the background, no double start."""
+"""Start-up: no dialog before the window, the update check in the background (a banner on Home), logs in the
+background, no double start."""
 import os
 import shutil
 import sys
@@ -41,27 +42,31 @@ class StartUp(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def test_up_to_date_shows_splash_then_closes_it(self):
-        self.d.latest_version = lambda: "9.9.9"
-        self.assertFalse(self.d.start_up(None))
-        self.assertEqual(self.events[0], "splash")
-        self.assertIn("closed", self.events)
-        self.assertTrue(any(e.startswith("toast:Up to date") for e in self.events))
-        self.assertEqual(self.props, {})  # start-up flag cleared
+    def run_start(self, latest):
+        self.d.latest_version = latest
+        self.d.xbmcaddon.Addon = lambda *a: type("A", (), {"getAddonInfo": lambda self, k: "2.0.9"})()
+        self.d._in_background = lambda fn: fn()
+        return self.d.start_up(None)
 
-    def test_cancel_skips_a_slow_check(self):
-        self.d.latest_version = lambda: time.sleep(5) or "9.9.9"
-        self.cancel = True
-        t = time.time()
-        self.assertFalse(self.d.start_up(None))
-        self.assertLess(time.time() - t, 2)
-        self.assertTrue(any(e.startswith("toast:Update check skipped") for e in self.events))
+    def test_no_dialog_in_front_of_the_window(self):
+        """2.0.10: the check runs in the background; nothing is shown before the window opens."""
+        self.assertFalse(self.run_start(lambda: "2.0.9"))
+        self.assertNotIn("splash", self.events)
+        self.assertNotIn(self.d.PROP_UPDATE, self.props)
+
+    def test_a_newer_version_shows_on_home(self):
+        self.run_start(lambda: "2.0.10")  # numbers, not letters: 2.0.10 is newer than 2.0.9
+        self.assertEqual(self.props.get(self.d.PROP_UPDATE), "2.0.10")
+
+    def test_no_internet_is_quiet(self):
+        def fail():
+            raise OSError("offline")
+        self.assertFalse(self.run_start(fail))
+        self.assertNotIn(self.d.PROP_UPDATE, self.props)
 
     def test_logs_go_in_the_background_when_password_saved(self):
         self.d.load_cache = lambda path: {"dav": {"pass": "x"}} if path.endswith("phone.json") else {}
-        self.d.latest_version = lambda: "9.9.9"
-        self.d.start_up(None)
-        time.sleep(0.3)
+        self.run_start(lambda: "2.0.9")
         self.assertIn("logs:start", self.events)
 
     def test_second_click_is_ignored_while_starting(self):

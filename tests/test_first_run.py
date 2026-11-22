@@ -79,8 +79,9 @@ class FirstRun(unittest.TestCase):
         self.searched = []
         d.phone_address = lambda dlg, ask=True, port=8080: self.searched.append(1) or ""
         self.update_checks = []
-        d.check_for_update = lambda dlg, splash=None, manual=False: self.update_checks.append(1) or False
-        d.check_library_backup = lambda dlg: None
+        d._update_in_background = lambda: self.update_checks.append(1)
+        d._in_background = lambda fn: fn()
+        d.check_library_backup = lambda dlg=None: None
 
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
@@ -100,7 +101,6 @@ class FirstRun(unittest.TestCase):
     def test_welcome_answer_no_hides_the_phone_options(self):
         self.d.startup_checks(Dlg(phone=False))
         self.assertFalse(self.d.setting_on("use_phone"))
-        self.assertNotIn("YouTube", [i["label"] for i in self.d.menu_items("downloads")])
         dlg = Dlg()
         self.d.new_sort(dlg, None)  # goes straight to choosing a folder
         self.assertFalse([s for s in dlg.shown if "My phone" in s])
@@ -109,8 +109,7 @@ class FirstRun(unittest.TestCase):
         dlg = Dlg(phone=True)
         self.d.startup_checks(dlg)
         self.assertTrue(self.d.setting_on("use_phone"))
-        self.assertIn("YouTube", [i["label"] for i in self.d.menu_items("downloads")])
-        self.assertTrue([s for s in dlg.shown if "How to set up your phone" in s])
+        self.assertTrue([s for s in dlg.shown if "akaguyver.github.io/kodi-repo/app" in s or "Get the phone app" in s])
 
     def test_update_check_switch(self):
         self.d.startup_checks(Dlg())
@@ -142,7 +141,19 @@ class FirstRun(unittest.TestCase):
         sys.modules["xbmcaddon"].Addon.openSettings = lambda s: opened.append(1)
         self.d.ACTIONS["settings"](None, None)
         self.assertEqual(opened, [1])
-        self.assertEqual([i["action"] for i in self.d.menu_items("root") if i["label"] == "Settings"], ["settings"])
+        import ui_pages
+        # 2.0.8: General settings are the add-on's own pages; every switch and action of settings.xml is on one
+        self.assertEqual(ui_pages.cards("settings", {})[3]["general"], "page:general")
+        import re
+        xml = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "addon", "script.kodisorter",
+                               "resources", "settings.xml")).read()
+        targets = set()
+        for g in ("g_updates", "g_sorting", "g_phone", "g_data", "g_search"):
+            targets |= set(ui_pages.cards(g, {})[3].values())
+        for sid in re.findall(r'id="([^"]+)" type="bool"', xml):
+            self.assertIn("toggle:" + sid, targets)
+        for act in re.findall(r"action=(\w+)\)", xml):
+            self.assertIn("act:" + act, targets)
 
     def test_small_videos_are_sorted_when_the_switch_is_off(self):
         self.d.size_of = lambda p: 1024
@@ -181,3 +192,27 @@ class ExistingUserDefaults(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ShrunkLibraryWaitsForTheWindow(unittest.TestCase):
+    """2.1.1: the library count runs in the background; its warning is asked on the window later."""
+
+    def test_warning_is_queued_not_asked(self):
+        tmp = tempfile.mkdtemp()
+        d = load_default(tmp)
+        d.backup.counts = lambda *a: {"episodes": 1, "movies": 0}
+        d.load_cache = lambda path: {"counts": {"episodes": 100, "movies": 50}}
+        d.save_cache = lambda path, data: None
+        asked = []
+        del d.UI_LATER[:]
+        d.auto_fix_tv = lambda: None
+        d.check_library_backup()
+        self.assertEqual(len(d.UI_LATER), 1)
+
+        class D:
+            def yesno(self, *a, **k):
+                asked.append(a[1])
+                return False
+        d.UI_LATER.pop(0)(D())
+        self.assertIn("smaller", asked[0])
+        shutil.rmtree(tmp, ignore_errors=True)

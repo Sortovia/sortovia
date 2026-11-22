@@ -284,8 +284,8 @@ class Tutorials(unittest.TestCase):
         y = "/phone/Download/YouTube/Newpipe"
         t, kind, _ = ks.target_for("Revit 2025 Walls and Floors.mp4", D, y)
         self.assertEqual((str(t.relative_to(D)), kind), ("Tutorials/Revit/Revit 2025 Walls and Floors.mp4", "tutorial"))
-        for name in ("Some Song 2024.mp4", "Monty Python Sketch.mp4"):
-            self.assertIsNone(ks.target_for(name, D, y)[0], name)
+        for name in ("Some Song 2024.mp4", "Monty Python Sketch.mp4"):  # 2.0.4: neither lesson nor music
+            self.assertEqual(str(ks.target_for(name, D, y)[0].relative_to(D)), "YouTube videos/" + name)
         # outside a YouTube folder a program name alone is not enough
         self.assertEqual(ks.target_for("Revit 2025 Walls and Floors.mp4", D, "/x/complete")[1], "movie")
 
@@ -293,9 +293,9 @@ class Tutorials(unittest.TestCase):
         y = "/phone/Download/YouTube"
         for name, want in [
             ("Producer Pal 1.0 Walkthrough with Claude Desktop.mp4",
-             "Tutorials/Ableton Live/Producer Pal 1.0 Walkthrough with Claude Desktop.mp4"),
+             "Tutorials/Music and DJing/Making music/Producer Pal 1.0 Walkthrough with Claude Desktop.mp4"),
             ("AI controls my ABLETON LIVE Project \U0001f92f AbletonMCP installation Tutorial and Testing.mp4",
-             "Tutorials/Ableton Live/AI controls my ABLETON LIVE Project AbletonMCP installation Tutorial and Testing.mp4"),
+             "Tutorials/Music and DJing/Making music/AI controls my ABLETON LIVE Project AbletonMCP installation Tutorial and Testing.mp4"),
             ("Kitchen design using 20\u29f820 software.mp4", "Tutorials/2020 Design/Kitchen design using 20-20 software.mp4"),
             ("2020 Design Webinar\uff1a Quick Start.mp4", "Tutorials/2020 Design/2020 Design Webinar - Quick Start.mp4"),
             ("Design with me on 2020! || KITCHEN DESIGN on 2020 software.mp4",
@@ -303,6 +303,15 @@ class Tutorials(unittest.TestCase):
             ("Design with me on 2020! \uff5c\uff5c KITCHEN DESIGN on 2020 software.mp4",  # how yt-dlp really writes ||
              "Tutorials/2020 Design/Design with me on 2020! - KITCHEN DESIGN on 2020 software.mp4"),
             ("Spider-Man Blender Tutorial.mp4", "Tutorials/Blender/Spider-Man Blender Tutorial.mp4"),
+            ("How To Beatgrid Tracks In Rekordbox - Free DJ Tutorial.mp4",
+             "Tutorials/Music and DJing/DJing/How To Beatgrid Tracks In Rekordbox - Free DJ Tutorial.mp4"),
+            ("Artist - Song (Official Music Video).mp4", "Music Videos/Artist - Song (Official Music Video).mp4"),
+            ("Understanding the grid and subdivisions with Ben Murphy - Samplesound Academy.mp4",
+             "Tutorials/Music and DJing/DJing/Understanding the grid and subdivisions with Ben Murphy - Samplesound Academy.mp4"),
+            ("Smart Closet Design Tips.mp4", "Tutorials/Closet design/Smart Closet Design Tips.mp4"),
+            ("Anthropic's NEW Claude Model Is Absolutely INSANE.mp4",
+             "Tutorials/Claude/Anthropic's NEW Claude Model Is Absolutely INSANE.mp4"),
+            ("How the Top 1% Use Claude Code Differently.mp4", "Tutorials/Claude Code/How the Top 1% Use Claude Code Differently.mp4"),
         ]:
             t, kind, _ = ks.target_for(name, D, y)
             self.assertEqual(str(t.relative_to(D)), want, name)

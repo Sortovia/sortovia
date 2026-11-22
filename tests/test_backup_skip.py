@@ -25,10 +25,13 @@ class Skip(unittest.TestCase):
         self.print = "same"
         self.made = []
 
-        def make(places, phone, log=None, work=None):
-            self.made.append(1)
+        self.items = {"movie:a.mkv": {"playcount": 0}}
+
+        def make(places, phone, log=None, work=None, full=True, items=None, tick=None, export=False, whole=None):
+            self.made.append((full, items))
             return {"made": "today", "counts": {"episodes": 5, "movies": 1}}, ["E/"]
-        for name, fake in (("fingerprint", lambda: self.print), ("make_backup", make)):
+        for name, fake in (("fingerprint", lambda: self.print), ("make_backup", make),
+                           ("snapshot", lambda: dict(self.items))):
             patcher = mock.patch.object(d.backup, name, fake)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -60,10 +63,35 @@ class Skip(unittest.TestCase):
         self.d.backup_if_changed()
         self.assertEqual(len(self.made), 2)
 
-    def test_asking_for_a_backup_always_runs(self):
+    def test_asking_for_a_full_backup_always_runs(self):
+        self.d.backup_if_changed()
+        self.assertTrue(self.d.backup_now(full=True))
+        self.assertEqual(len(self.made), 2)
+
+    def test_asking_when_nothing_changed_saves_nothing(self):
         self.d.backup_if_changed()
         self.assertTrue(self.d.backup_now())
-        self.assertEqual(len(self.made), 2)
+        self.assertEqual(len(self.made), 1)
+
+    def test_first_is_full_then_only_the_changed_items(self):
+        self.d.backup_now()
+        self.assertTrue(self.made[0][0])
+        self.items["movie:a.mkv"] = {"playcount": 1}
+        self.items["movie:b.mkv"] = {"playcount": 0}
+        self.print = "changed"
+        self.d.backup_now()
+        full, items = self.made[1]
+        self.assertFalse(full)
+        self.assertEqual(sorted(items["changed"]), ["movie:a.mkv"])
+        self.assertEqual(sorted(items["added"]), ["movie:b.mkv"])
+        self.assertEqual(items["was"]["movie:a.mkv"], {"playcount": 0})
+
+    def test_full_again_after_a_week(self):
+        self.d.backup_now()
+        self.store["backup.json"]["full_time"] = 1
+        self.print = "changed"
+        self.d.backup_now()
+        self.assertTrue(self.made[1][0])
 
 
 class Fingerprint(unittest.TestCase):
@@ -109,3 +137,29 @@ class Fingerprint(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LeftoverExports(unittest.TestCase):
+    """2.3.6: Kodi export folders left in the work folder are removed file by file at start-up."""
+    def test_removed_and_the_rest_kept(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        d = load_default(os.path.join(tmp, "data"))
+        vfs = sys.modules["xbmcvfs"]
+        base = os.path.join(tmp, "work") + "/"
+        os.makedirs(base + "kodisorter-export-1795150082/kodi_videodb_2026-11-19/tvshows")
+        open(base + "kodisorter-export-1795150082/kodi_videodb_2026-11-19/tvshows/a.jpg", "wb").write(b"x")
+        os.makedirs(base + "keep me")
+        isdir = lambda p, x: os.path.isdir(os.path.join(p, x))
+        stubs = {"listdir": lambda p: ([x for x in os.listdir(p) if isdir(p, x)], [x for x in os.listdir(p) if not isdir(p, x)]),
+                 "delete": lambda p: os.remove(p) or True, "rmdir": lambda p, force=False: os.rmdir(p) or True,
+                 "exists": lambda p: os.path.exists(p)}
+        for name, fn in stubs.items():
+            if hasattr(vfs, name):
+                self.addCleanup(setattr, vfs, name, getattr(vfs, name))
+            else:
+                self.addCleanup(delattr, vfs, name)
+            setattr(vfs, name, fn)
+        d.log = lambda m: None
+        self.assertEqual(d.clear_old_exports([base]), 1)
+        self.assertEqual(os.listdir(base), ["keep me"])

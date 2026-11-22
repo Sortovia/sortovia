@@ -159,7 +159,7 @@ class Watching(unittest.TestCase):
         self.got = []
         self.result = "done"
 
-        def download(dlg, files, group="", folder=None, auto=False):
+        def download(dlg, files, group="", folder=None, auto=False, where=None):
             self.got.append((files, group, folder, auto))
             return self.result
         d.rd_download = download
@@ -240,10 +240,10 @@ class Watching(unittest.TestCase):
         self.assertEqual(self.got, [])
         self.assertTrue([t for t in self.toasts if "Film" in t])
 
-    def test_opening_the_menu_shows_the_wait_with_a_stop(self):
+    def test_opening_the_menu_shows_the_wait_as_a_list(self):  # 1.67.6: selecting it no longer stops anything
         self.props[self.d.PROP_RD_WAIT] = "1 at Real-Debrid"
         items = self.d.menu_items("root")
-        self.assertEqual(items[0]["action"], "rd_stop")
+        self.assertEqual(items[0]["action"], "rd_activity")
 
     def test_feed_addresses_with_keys_are_never_logged(self):
         self.d.save_cache(self.d.data_file(self.d.FEEDS_FILE), {"feeds": [{"name": "Mine", "url": "https://t/x?key=SECRET"}]})

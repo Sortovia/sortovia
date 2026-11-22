@@ -84,7 +84,42 @@ msgctxt "#32051"
 msgid "Protect saved passwords and keys with a passcode"
 msgstr ""
 
+msgctxt "#32060"
+msgid "Music genres"
+msgstr ""
+
+msgctxt "#32061"
+msgid "Set your Discogs token, Last.fm key and genre list"
+msgstr ""
+
 msgctxt "#32090"
 msgid "Fix this artist's music tags (Sortovia)"
 msgstr ""
 
+msgctxt "#32091"
+msgid "What mixes after this (Sortovia)"
+msgstr ""
+
+msgctxt "#32092"
+msgid "Add to a playlist (Sortovia)"
+msgstr ""
+
+msgctxt "#32093"
+msgid "Details (Sortovia)"
+msgstr ""
+
+msgctxt "#32094"
+msgid "Save the sound (Sortovia)"
+msgstr ""
+
+msgctxt "#32070"
+msgid "Search"
+msgstr ""
+
+msgctxt "#32071"
+msgid "Hide results with 0 seeds"
+msgstr ""
+
+msgctxt "#32072"
+msgid "Where to watch, after the missing episodes check"
+msgstr ""

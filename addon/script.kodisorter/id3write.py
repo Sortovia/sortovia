@@ -164,9 +164,9 @@ def build(frames):
     return b"ID3\x04\x00\x00" + synchsafe(len(body)) + body
 
 
-def retag(data, artists=None, display=None, album_artist=None, title_album=None, year=None):
+def retag(data, artists=None, display=None, album_artist=None, title_album=None, year=None, genre=None):
     """(new file bytes, old tag bytes). artists: the list for TXXX:ARTISTS. display: the TPE1 text.
-    year: replaces the track's date. title_album: {frame id: text} used only for frames the file doesn't
+    year: replaces the track's date. genre: replaces the genre (TCON). title_album: {frame id: text} used only for frames the file doesn't
     have. The audio is copied as it is."""
     size = tag_size(data[:10])
     old, audio = data[:size], data[size:]
@@ -179,6 +179,8 @@ def retag(data, artists=None, display=None, album_artist=None, title_album=None,
         replaced.add("TPE2")
     if year:
         replaced.add("TDRC")
+    if genre:
+        replaced.add("TCON")
     kept = [(n, b) for n, b in frames if n not in replaced and
             not (artists is not None and n == "TXXX" and (_text(b) or [""])[0].lower() == "artists")]
     if display:
@@ -187,11 +189,33 @@ def retag(data, artists=None, display=None, album_artist=None, title_album=None,
         kept.append(("TPE2", text_frame([album_artist])))
     if year:
         kept.append(("TDRC", text_frame([year])))
+    if genre:
+        kept.append(("TCON", text_frame([genre])))
     if artists:
         kept.append(("TXXX", user_frame("ARTISTS", artists)))
     for name, text in (title_album or {}).items():
         if text and not any(n == name for n, _ in kept):
             kept.append((name, text_frame([text])))
+    return build(kept) + audio, old
+
+
+def set_frames(data, texts=None, users=None, only_missing=False):
+    """(new file bytes, old tag bytes) with text frames set: texts {frame id: text}, users {TXXX description:
+    text}. only_missing: leave frames the file already has. The audio is copied as it is."""
+    size = tag_size(data[:10])
+    old, audio = data[:size], data[size:]
+    version, frames = parse(old) if size else (4, [])
+    frames = _upgrade(version, frames)
+    texts = dict((k, v) for k, v in (texts or {}).items() if v)
+    users = dict((k, v) for k, v in (users or {}).items() if v)
+    if only_missing:
+        texts = dict((k, v) for k, v in texts.items() if not text_values(frames, k))
+        users = dict((k, v) for k, v in users.items() if not user_values(frames, k))
+    lowered = set(k.lower() for k in users)
+    kept = [(n, b) for n, b in frames if n not in texts and
+            not (n == "TXXX" and (_text(b) or [""])[0].lower() in lowered)]
+    kept += [(name, text_frame([text])) for name, text in texts.items()]
+    kept += [("TXXX", user_frame(name, [text])) for name, text in users.items()]
     return build(kept) + audio, old
 
 

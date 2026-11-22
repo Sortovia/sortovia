@@ -50,5 +50,18 @@ class WrongMovies(unittest.TestCase):
                           (6, "its file is in a set-aside folder (_no english)")])
 
 
+    def test_finds_a_show_made_from_the_whole_tv_folder(self):
+        d = self.d
+        shows = [
+            {"tvshowid": 21, "label": "TV Animal Farm", "file": "win-lib://removable/D:\\\\TV\\"},
+            {"tvshowid": 1, "label": "Rick and Morty", "file": "win-lib://removable/D:/TV/Rick and Morty/"},
+            {"tvshowid": 2, "label": "Solar Opposites", "file": "win-lib://removable/D:/TV/Solar opposites/"},
+        ]
+        bad = d.wrong_shows(shows, d._lib_key("win-lib://removable/D:\\\\TV\\"))
+        self.assertEqual([sh["tvshowid"] for sh, _ in bad], [21])
+        # with no TV folder set, a show holding other shows' folders is still found
+        self.assertEqual([sh["tvshowid"] for sh, _ in d.wrong_shows(shows, "")], [21])
+
+
 if __name__ == "__main__":
     unittest.main()

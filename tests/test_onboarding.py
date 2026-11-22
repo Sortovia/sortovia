@@ -159,3 +159,68 @@ class Devices(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PhoneApp(unittest.TestCase):
+    """Saying yes to a phone shows the Helper app's QR code with its address, then how to connect."""
+    def test_yes_to_phone_shows_the_qr_and_address(self):
+        with tempfile.TemporaryDirectory() as d:
+            o = FirstRun().make(d)
+            qrs, phone = [], []
+            o.set_phone = phone.append
+            o.show_qr = lambda title, text, link: qrs.append((title, text, link))
+            dlg = Dlg([0, [0], 0, False, True, False])  # ..., no own folders, yes phone, no guide
+            o.first_run(dlg)
+            self.assertEqual(phone, [True])
+            self.assertEqual(qrs[0][2], ob.HELPER_LINK)
+            self.assertIn(ob.HELPER_ADDRESS, qrs[0][1])
+            self.assertGreaterEqual(dlg.seen.count("ok"), 2)  # how to connect + what to do next
+
+    def test_text_only_when_there_is_no_qr(self):
+        with tempfile.TemporaryDirectory() as d:
+            o = FirstRun().make(d)
+            got = []
+            dlg = Dlg([])
+            dlg.ok = lambda h, m: got.append(m)
+            o.show_helper(dlg)
+            self.assertIn(ob.HELPER_ADDRESS, got[0])
+            self.assertNotIn("[B]", got[0])
+
+    def test_screens_fit(self):
+        import shell
+        self.assertLessEqual(len(shell._wrap(ob.HELPER_STEPS, 46)), 13)
+        for t in (ob.HELPER_CONNECT, ob.NEXT_STEPS):
+            self.assertTrue(shell.message_fits(t))
+
+
+class WelcomePage(unittest.TestCase):
+    """The welcome screen uses the new page when the dialog has one, and the old box when not."""
+    def make(self, d):
+        return FirstRun().make(d)
+
+    def test_uses_the_welcome_page_then_asks_the_same_questions(self):
+        with tempfile.TemporaryDirectory() as d:
+            o = self.make(d)
+            dlg = Dlg([0, [1, 3], 3, False, False])
+            dlg.shown = []
+            dlg.welcome = lambda *a: dlg.shown.append(a) or True
+            self.assertTrue(o.first_run(dlg))
+            self.assertEqual(len(dlg.shown), 1)
+            self.assertEqual(dlg.seen.count("ok"), 1)  # no plain welcome box, only "what to do next"
+            self.assertEqual(o.wanted(), ["MOVIE", "TUTORIAL"])
+            self.assertEqual(o.state["welcomed"], "1.26.0")
+
+    def test_falls_back_to_the_box_when_the_page_fails(self):
+        with tempfile.TemporaryDirectory() as d:
+            o = self.make(d)
+            dlg = Dlg([-1, None, -1, False, False])
+            dlg.welcome = lambda *a: False
+            o.first_run(dlg)
+            self.assertIn("ok", dlg.seen)
+
+    def test_page_is_fixed_size_and_has_one_button(self):
+        sys.path.insert(0, str(ROOT / "addon" / "script.kodisorter"))
+        import shell
+        pg = shell.welcome_page("Welcome to Sortovia", "Intro", ["a", "b"], "x " * 400)
+        self.assertEqual(pg.rows, [["b:0"]])
+        self.assertEqual(len([w for w in pg.widgets if w["key"].startswith("note")]), shell.WELCOME_NOTES)

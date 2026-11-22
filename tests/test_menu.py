@@ -28,45 +28,59 @@ class Menu(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def walk(self, name, seen):
-        for it in self.d.menu_items(name):
-            self.assertTrue(it["label"])
-            self.assertTrue(bool(it["menu"]) != bool(it["action"]), it)
-            if it["menu"]:
-                self.assertNotIn(it["menu"], seen)
-                seen.add(it["menu"])
-                self.assertTrue(self.d.menu_items(it["menu"]), it["menu"])
-                self.walk(it["menu"], seen)
-            else:
-                self.assertIn(it["action"], self.d.ACTIONS, it["action"])
-                seen.add("action:" + it["action"])
+    def pages(self, ctx=None):
+        """Every group page of the 2.0 window and what its cards lead to."""
+        import ui_pages
+        ctx = ctx or {"xbox": True, "dev": True, "last": "x", "resume": "y"}
+        out, todo = {}, ["transfer", "music", "library", "settings", "rd_lists"]
+        while todo:
+            name = todo.pop()
+            if name in out:
+                continue
+            got = ui_pages.cards(name, ctx)
+            self.assertIsNotNone(got, name)
+            out[name] = got[3]
+            todo += [t[5:] for t in got[3].values() if t.startswith("page:")]
+        return out
 
     def test_every_entry_leads_somewhere(self):
-        seen = set()
-        self.walk("root", seen)
-        expected = {"downloads", "sort", "youtube", "realdebrid", "file", "library", "library_backups", "help"}
-        if self.d.devtools:
-            expected.add("dev")
-        self.assertEqual({m for m in seen if not m.startswith("action:")}, expected)
-        self.assertIn("action:same", seen)  # last settings exist
-        self.assertIn("action:yt2", seen)
+        for name, targets in self.pages().items():
+            for key, t in targets.items():
+                if t.startswith("act:"):
+                    self.assertTrue(t[4:] in self.d.ACTIONS or t[4:] == "dev_menu", (name, key, t))
+        root = self.d.menu_items("root")
+        self.assertIn("home", [i["action"] for i in root])
 
-    def test_the_main_menu_is_in_order(self):
-        labels = [i["label"] for i in self.d.menu_items("root")]
-        wanted = ["Downloads", "File", "Library", "Settings", "Help"]
-        self.assertEqual([l for l in labels if l in wanted], wanted)
-        self.assertEqual([i["label"] for i in self.d.menu_items("downloads")], ["Transfer and sort", "YouTube", "Real-Debrid"])
+    def test_the_old_menus_are_gone(self):
+        for name in ("tags", "tools", "settings_help", "sort", "youtube", "realdebrid", "file", "library", "dj"):
+            self.assertEqual(self.d.menu_items(name), [], name)
+        self.assertNotIn("home_toggle", self.d.ACTIONS)
 
-    def test_tools_that_change_files_are_under_file(self):
-        self.assertIn("music_tags", [i["action"] for i in self.d.menu_items("file")])
-        self.assertNotIn("music_tags", [i["action"] for i in self.d.menu_items("library")])
+    def test_new_screens_fit_without_scrolling(self):
+        import ui_pages
+        for name in self.pages():
+            self.assertLessEqual(len(ui_pages.cards(name, {"xbox": True, "dev": True, "last": "x", "resume": "y"})[2]),
+                                 8, name)
+        self.assertIn("act:drive_letter", ui_pages.cards("maintenance", {"xbox": True})[3].values())
+        self.assertNotIn("act:drive_letter", ui_pages.cards("maintenance", {})[3].values())
+
+    def test_music_tools_are_under_music(self):
+        music = set()
+        pages = self.pages()
+        for name in ("music", "music_art", "dj", "music_undo"):
+            music |= set(t[4:] for t in pages[name].values() if t.startswith("act:"))
+        for a in ("music_tags", "music_tags_undo", "genre_dry_run", "phone_tags", "music_art", "audio_pick",
+                  "tag_edit", "dj_order"):
+            self.assertIn(a, music)
+        lib = set(t[4:] for t in pages["library"].values())
+        self.assertFalse(music & lib)
 
     def test_clean_asks_which_then_runs_each(self):
         ran = []
         self.d.clean_tv_library = lambda dlg: ran.append("TV")
         self.d.fix_wrong_movies = lambda dlg: ran.append("Movies")
         self.d.clean_music_library = lambda dlg: ran.append("Music")
-        self.assertIn("clean_library", [i["action"] for i in self.d.menu_items("library")])
+        self.assertIn("act:clean_library", self.pages()["library"].values())
         self.d.clean_library(type("D", (), {"multiselect": lambda s, title, rows: [0, 2]})())
         self.assertEqual(ran, ["TV", "Music"])
 
@@ -106,7 +120,9 @@ class Menu(unittest.TestCase):
 
 
 class AfterAnUpdate(unittest.TestCase):
-    def test_the_menu_reloads_instead_of_going_blank(self):
+    def test_opening_goes_straight_to_the_window(self):
+        """2.1.0: the window opens first (the start-up checks run on it once it's up), Kodi stays where it was
+        and the old list is never shown."""
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp, True)
         d = load_default(os.path.join(tmp, "data"))
@@ -115,20 +131,19 @@ class AfterAnUpdate(unittest.TestCase):
         plugin.endOfDirectory = lambda handle, succeeded=True, **k: calls.append(("end", succeeded))
         sys.modules["xbmcplugin"] = plugin
         self.addCleanup(sys.modules.pop, "xbmcplugin", None)
-        d.xbmc.sleep = lambda ms: None
         d.xbmc.executebuiltin = lambda c: calls.append(("builtin", c))
 
         class Win:
             def getProperty(self, k): return ""
         d.home = lambda: Win()
-        d.startup_due = lambda: True
-        d.startup_checks = lambda dlg: True
+        checks = []
+        d.startup_checks = lambda dlg: checks.append(1)
         listed = []
         d.list_menu = lambda handle, name: listed.append(name)
-        d.xbmcgui.Dialog = lambda: None
+        d.do_action = lambda name: calls.append(("action", name))
         d.plugin_main(["plugin://script.kodisorter/", "7", ""])
-        self.assertEqual(calls[-1], ("builtin", "Container.Refresh"))
-        self.assertEqual(listed, ["root"])  # the menu is shown, so nothing flashes blank
+        self.assertEqual(calls, [("end", False), ("action", "home")])
+        self.assertEqual((listed, checks), ([], []))  # checks wait for the first page
 
 
 if __name__ == "__main__":

@@ -32,7 +32,7 @@ class Lines(unittest.TestCase):
 
     def test_states(self):
         self.assertEqual(self.y.job_lines({"state": "done", "file": "a.mp4"}), ("a.mp4", "Done"))
-        self.assertEqual(self.y.job_lines({"state": "queued", "title": "x"})[1], "Waiting")
+        self.assertEqual(self.y.job_lines({"state": "queued", "title": "x"})[1].split(" - ")[0], "Queued")
         self.assertTrue(self.y.job_lines({"state": "failed", "title": "x", "error": "boom"})[1].startswith("FAILED: boom"))
 
     def test_select2_two_lines_and_fallback(self):
@@ -56,3 +56,39 @@ class Lines(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MoreResults(Lines):
+    """Search: "Show more results" asks the phone for the next page; videos already downloaded say so."""
+
+    def test_more_then_pick(self):
+        y = self.y
+        calls, shown = [], []
+
+        class Phone(object):
+            def call(self, path, body=None, timeout=None):
+                calls.append(path)
+                n = int(path.split("n=")[1].split("&")[0])
+                return {"results": [{"title": "Video %d" % i, "url": "u%d" % i, "duration": 60} for i in range(min(n, 30))]}
+
+        picks = [[20], [0, 25]]  # "Show more results" (row 20), then two videos
+
+        class Dlg(object):
+            def input(self, *a): return "cats"
+            def multiselect(self, heading, items, **kw):
+                shown.append([(i.a, i.b) for i in items])
+                return picks.pop(0)
+            ok = yesno = lambda *a, **k: False
+        queued = []
+        y.HAVE = lambda: {"video3"}
+        y.queue_videos = lambda dlg, phone, items, query=None: queued.extend(items)
+        y.xbmcgui.DialogProgress = type("P", (), {"create": lambda *a: None, "close": lambda *a: None,
+                                                  "update": lambda *a: None, "iscanceled": lambda *a: False})
+        y.search(Dlg(), Phone(), {})
+        self.assertEqual(len(calls), 2)
+        self.assertIn("n=40", calls[1])
+        self.assertEqual(shown[0][20][0], "Show more results")
+        self.assertTrue(shown[0][3][1].startswith("Already downloaded"))
+        self.assertEqual(len(shown[1]), 30)  # only 30 came back: that's all, no "Show more" row
+        self.assertEqual([x["url"] for x in queued], ["u0", "u25"])
+        y.HAVE = None

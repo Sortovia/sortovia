@@ -55,6 +55,16 @@ class RD(unittest.TestCase):
         self.assertEqual(self.saved["access_token"], "tok1")
         self.assertEqual(self.saved["refresh_token"], "ref")
 
+    def test_packed_album_is_one_archive(self):
+        import realdebrid
+        info = {"filename": "Artist - Album", "links": ["Z1"],
+                "files": [{"path": "/a/01.flac", "bytes": 30, "selected": 1},
+                          {"path": "/a/02.flac", "bytes": 40, "selected": 1},
+                          {"path": "/a/cover.jpg", "bytes": 5, "selected": 0}]}
+        files = realdebrid._files_of(info)
+        self.assertEqual(files, [("Artist - Album (packed: all 2 files)", 70, "Z1")])
+        self.assertTrue(realdebrid.is_packed(files[0][0]))
+
     def test_files_links_and_refresh(self):
         self.http.approved = True
         self.rd.device_poll(self.rd.device_start())

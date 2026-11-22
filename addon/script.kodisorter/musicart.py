@@ -96,6 +96,18 @@ def library_songs(db_path):
         conn.close()
 
 
+def genre_songs(db_path):
+    """library_songs, with each song's title and the genres Kodi lists for it. Every format, not only MP3."""
+    conn = sqlite3.connect(db_path, timeout=30)
+    try:
+        return [{"file": r[0], "folder": r[1], "artist": r[2] or "", "album": r[3] or "", "title": r[4] or "",
+                 "genres": r[5] or ""} for r in conn.execute(
+            """SELECT song.strFileName, path.strPath, song.strArtistDisp, album.strAlbum, song.strTitle, song.strGenres
+               FROM song JOIN path ON path.idPath = song.idPath JOIN album ON album.idAlbum = song.idAlbum""").fetchall()]
+    finally:
+        conn.close()
+
+
 def read_artists(db_path):
     """[(artist id, name)] with whether Kodi already has a picture: {"id", "name", "thumb"}."""
     conn = sqlite3.connect(db_path, timeout=30)

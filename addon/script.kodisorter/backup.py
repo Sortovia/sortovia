@@ -4,6 +4,8 @@ A backup holds:
   videodb.xml       Kodi's own export (shows, episodes, movies, watched marks,
                     resume points). Kodi can put it back by itself:
                     Settings > Media > Library > Import library.
+  library.json      2.3.5: every movie, show and episode with its watched mark and resume point (the weekly
+                    full backup; Kodi's export is only made when picked, since Kodi shows its own window for it).
   MyVideosNNN.db    a copy of Kodi's database file, as a second safety net.
   (A copy made by the drive letter tool can also hold MyMusicNN.db.)
   backup-info.json  when it was made and how much was in the library.
@@ -116,16 +118,19 @@ def _find(folder, name, depth=3):
     return None
 
 
-def export_xml(rpc=_rpc, wait=600, sleep=time.sleep, work="special://temp/"):
+def export_xml(rpc=_rpc, wait=600, sleep=time.sleep, work="special://temp/", tick=None):
     """Kodi's single-file library export, as bytes. Kodi also writes every poster
     and fan art into the export folder, so work should be on the big library
-    drive, not the Xbox's own small storage."""
+    drive, not the Xbox's own small storage. tick(seconds) is called while it waits."""
     tmp = "%skodisorter-export-%d/" % (work, int(time.time()))
     xbmcvfs.mkdirs(tmp)
     try:
         rpc("VideoLibrary.Export", {"options": {"path": tmp}})
-        end = time.time() + wait
+        start = time.time()
+        end = start + wait
         while time.time() < end:  # the export can finish after the call returns
+            if tick:
+                tick(int(time.time() - start))
             path = _find(tmp, "videodb.xml")
             if path:
                 data = _read(path)
@@ -168,12 +173,23 @@ def fingerprint():
     return hashlib.md5(data).hexdigest() if data else ""
 
 
+def is_full(base, stamp):
+    """A full backup holds Kodi's own export (videodb.xml) or the whole list (library.json); a changes-only one doesn't."""
+    try:
+        return xbmcvfs.exists(base + stamp + "/videodb.xml") or xbmcvfs.exists(base + stamp + "/library.json")
+    except Exception:
+        return True
+
+
 def _prune(base, keep=KEEP):
+    """The newest `keep` full backups and the newest `keep` changes-only ones stay."""
     try:
         dirs = sorted(d for d in xbmcvfs.listdir(base)[0] if STAMP_RE.match(d))
     except Exception:
         return
-    for d in dirs[:-keep] if keep else dirs:
+    full = [d for d in dirs if is_full(base, d)]
+    part = [d for d in dirs if d not in full]
+    for d in (full[:-keep] + part[:-keep]) if keep else dirs:
         try:
             xbmcvfs.rmdir(base + d + "/", True)
         except Exception:
@@ -189,19 +205,69 @@ def drive_dir(dest):
     return root + DRIVE_DIR + "/"
 
 
-def make_backup(places, to_phone=None, rpc=_rpc, log=lambda m: None, work="special://temp/"):
+ITEM_KINDS = (("movie", "VideoLibrary.GetMovies", "movies", ["title", "file", "year", "playcount", "lastplayed", "resume", "dateadded"]),
+              ("show", "VideoLibrary.GetTVShows", "tvshows", ["title", "file", "year", "playcount", "dateadded"]),
+              ("episode", "VideoLibrary.GetEpisodes", "episodes", ["title", "file", "showtitle", "season", "episode",
+                                                                   "playcount", "lastplayed", "resume", "dateadded"]))
+
+
+def snapshot(rpc=_rpc):
+    """Every movie, show and episode in the library: {"movie:<file>": {its details}}. Quick: no export."""
+    out = {}
+    for kind, method, key, props in ITEM_KINDS:
+        for it in rpc(method, {"properties": props}).get(key) or []:
+            it = dict((k, v) for k, v in it.items() if not k.endswith("id") and k != "label")
+            r = it.get("resume")
+            if isinstance(r, dict):
+                it["resume"] = int(r.get("position") or 0)
+            out["%s:%s" % (kind, it.get("file") or it.get("title"))] = it
+    return out
+
+
+def changes(before, now):
+    """What happened to each item between two snapshots."""
+    return {"added": dict((k, v) for k, v in now.items() if k not in before),
+            "changed": dict((k, v) for k, v in now.items() if k in before and before[k] != v),
+            "was": dict((k, before[k]) for k, v in now.items() if k in before and before[k] != v),
+            "removed": dict((k, v) for k, v in before.items() if k not in now)}
+
+
+def changes_line(ch):
+    n = dict((k, len(ch.get(k) or {})) for k in ("added", "changed", "removed"))
+    bits = ["%d %s" % (n[k], k) for k in ("added", "changed", "removed") if n[k]]
+    return ", ".join(bits) or "nothing changed"
+
+
+def make_backup(places, to_phone=None, rpc=_rpc, log=lambda m: None, work="special://temp/", full=True,
+                items=None, tick=None, export=False, whole=None):
     """Back up to each folder in places (each ending in a slash) and, with
     to_phone(stamp, files), to the phone. Returns (info, [where it was saved]).
+    full=False with items=changes(...): only the items that changed and the database copy are saved,
+    without Kodi's slow export. full=True saves whole (a snapshot()) as library.json; Kodi's own export
+    (videodb.xml) only with export=True, as Kodi shows its own window while it works (2.3.5).
     An empty library is never backed up, so a good backup isn't pushed out."""
+    tick = tick or (lambda what, sec=0: None)
     c = counts(rpc)
     if not (c["episodes"] or c["movies"]):
         raise IOError("Kodi's library is empty - nothing to back up (the older backups are kept)")
-    xml = export_xml(rpc, work=work)
+    xml = export_xml(rpc, work=work, tick=lambda sec: tick("Kodi's export", sec)) if export else None
+    if full and whole is None and not xml:
+        whole = snapshot(rpc)
+    tick("copying the library database")
     db_name, db = newest_db()
     stamp = time.strftime("%Y-%m-%d %H%M")
     info = {"made": stamp, "counts": c, "kodi": xbmc.getInfoLabel("System.BuildVersion"),
-            "xml_bytes": len(xml), "db": db_name}
-    files = [("videodb.xml", xml), ("backup-info.json", json.dumps(info, indent=1).encode())]
+            "xml_bytes": len(xml or b""), "db": db_name, "kind": "full" if (full or xml) else "changes"}
+    if items is not None:
+        info["changes"] = changes_line(items)
+    tick("saving")
+    files = [("backup-info.json", json.dumps(info, indent=1).encode())]
+    if xml:
+        files.insert(0, ("videodb.xml", xml))
+    if full and whole is not None:
+        files.append(("library.json", json.dumps(whole, indent=1, sort_keys=True).encode("utf-8")))
+    if items is not None:
+        files.append(("changes.json", json.dumps(items, indent=1, sort_keys=True).encode("utf-8")))
     if db is not None:
         files.append((db_name, db))
     saved = []

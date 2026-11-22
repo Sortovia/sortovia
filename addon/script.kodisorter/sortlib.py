@@ -31,11 +31,17 @@ TV_RE = re.compile(
     re.I,
 )
 TV_X_RE = re.compile(r"^(?P<show>.*?)[ ._\-]+(?P<s>\d{1,2})x(?P<e>\d{2,3})(?!\d)", re.I)
+# Spelled out (streaming-site downloads): "Show (2026) Season 1 Episode 1- Title", "Show Season 2, Ep. 3".
+TV_WORDS_RE = re.compile(r"^(?P<show>.*?)[ ._\-\[\(]*(?<![a-z])season[ ._\-]*(?P<s>\d{1,2})[ ._\-,]*"
+                         r"(?:episode|ep\.?)[ ._\-]*(?P<e>\d{1,3})(?!\d)", re.I)
 # Fansub style "Show - 03" / "Show_-_03" / "Show -subtitle- 03" (absolute numbering,
 # assumed Season 01). The dash needs a space on at least one side, so "Spider-Man"
 # or "Apollo-13" never count as an episode number.
 ANIME_RE = re.compile(
     r"^(?P<show>.+?)(?:\s+-\s*|\s*-\s+)(?P<e>\d{1,3})(?:v\d)?(?=\s|$|[\[\(])")
+# "[Group]_Show_Ep15_(CRC)" and "Show Episode 15": the word in front of the number, no dash
+ANIME_EP_RE = re.compile(
+    r"(?i)^(?P<show>.+?)\s+ep(?:isode)?\.?\s*(?P<e>\d{1,3})(?:v\d)?(?=\s|$|[\[\(])")
 # OVA / OAD / ONA, or "Special" followed by a number -> Season 00 (Kodi's Specials).
 # A number right after the word is used; otherwise the number is a guess.
 SPECIAL_RE = re.compile(
@@ -110,6 +116,11 @@ YOUTUBE_FOLDER_RE = re.compile(r"^(?:youtube|newpipe|seal|ytdlnis|ytdlp|yt-dlp|s
 # Subject folder from a name: the first match wins, so the specific names come first
 # ("AutoCAD Civil 3D" -> Civil 3D, "Autodesk Revit" -> Revit).
 TUTORIAL_SUBJECTS = [
+    # 2.3.12: crypto and trading lessons first, so one that names Claude, ChatGPT or Python still lands here.
+    # Plain "trading" isn't enough (trading cards); it needs a crypto or trading word with it.
+    ("Crypto Trading", r"crypto(?:currenc(?:y|ies))?|bitcoin|btc(?:usd)?|ethereum|altcoins?|coinbase|binance|"
+                       r"trading[ ._\-]?view|trading[ ._\-]?bots?|day[ ._\-]?trad(?:e|er|ers|ing)|swing[ ._\-]?trad(?:e|ing)|"
+                       r"(?:ai|algo(?:rithmic)?|auto(?:mated)?|forex|stock|options)[ ._\-]?trad(?:e|er|ers|ing)|trading[ ._\-]?(?:strateg\w*|indicators?|signals?)"),
     ("Civil 3D", r"civil[ ._\-]?3d"), ("AutoCAD", r"auto[ ._\-]?cad"), ("Revit", r"revit"),
     ("SketchUp", r"sketch[ ._\-]?up"), ("Blender", r"blender"), ("Fusion 360", r"fusion[ ._\-]?360"),
     ("SolidWorks", r"solid[ ._\-]?works"), ("Inventor", r"inventor"), ("3ds Max", r"3ds[ ._\-]?max"),
@@ -121,14 +132,19 @@ TUTORIAL_SUBJECTS = [
     ("Premiere Pro", r"premiere"), ("After Effects", r"after[ ._\-]?effects"), ("Lightroom", r"lightroom"),
     ("DaVinci Resolve", r"davinci|resolve"), ("Excel", r"excel"), ("PowerPoint", r"power[ ._\-]?point"),
     ("Word", r"ms[ ._\-]?word|microsoft[ ._\-]?word"), ("Python", r"(?<!monty[ ._\\-])python"), ("Kodi", r"kodi"),
-    ("Ableton Live", r"ableton|producer[ ._\-]?pal"), ("Claude Code", r"claude[ ._\-]?code"),
-    ("Claude", r"claude[ ._\-]?(?:desktop|ai)|claudeai"),
+    ("Ableton Live", r"ableton|producer[ ._\-]?pal"), ("Closet design", r"closets?|wardrobes?|walk[ ._\-]?in"), ("Claude Code", r"claude[ ._\-]?code"),
+    ("Claude", r"claude[ ._\-]?(?:desktop|ai)|claudeai|claude|anthropic|"
+               r"(?:fable|opus|sonnet|haiku)[ ._\-]?\d(?:\.\d)?(?![0-9])"),
+    # AI song generators: their own folder, ahead of the Music and DJing kinds ("vocals" there).
+    ("AI Music", r"suno|udio|sonauto|riffusion|mubert|boomy|ai[ ._\-]?(?:music|songs?|singers?|vocals?)|"
+                 r"(?:music|song)[ ._\-]?generators?|songs?[ ._\-]?with[ ._\-]?ai|made[ ._\-]?with[ ._\-]?ai"),
     ("OpenClaw", r"open[ ._\-]?claw|clawdbot|moltbot"),
     # 20/20 (kitchen/bath design). "/" can't be in a file name, so 20-20 / 20 20; a bare
     # "2020" is a year, so that spelling only counts with Design/Fusion/Giza/CAP after it.
     ("2020 Design", r"20[ ._\-]20(?![0-9])|2020[ ._\-]*(?:design|fusion|giza|cap|software)|"
                     r"(?:kitchen|bath|cabinet)s?\b.*\b2020(?![0-9])|\b2020\b.*(?:kitchen|bath|cabinet)"),
 ]
+AI_MUSIC = "AI Music"
 TUTORIAL_SUBJECT_RES = [(n, re.compile(r"(?<![a-z0-9])(?:%s)(?![a-z])" % rx, re.I)) for n, rx in TUTORIAL_SUBJECTS]
 
 
@@ -175,14 +191,199 @@ def from_youtube(folder):
     return any(YOUTUBE_FOLDER_RE.match(p.strip()) for p in re.split(r"[\\/]", folder or "") if p)
 
 
+# A YouTube download is a lesson far more often than a film: these words count there (only there).
+YT_LEARN_RE = re.compile(
+    r"(?<![a-z])(?:how[ ._\-]?to|how i|explained|explaining|guide|tips|tricks|trucos|hacks?|steps?|lessons?|learn(?:ing)?|"
+    r"course|class|review|demo|introducing|introduction|intro to|vs|versus|basics|beginners?|ideas|"
+    r"understanding|what is|why|fix|setup|set up|install(?:ation)?|tool|features|workflow|secrets?|easiest|"
+    r"ultimate|complete|comparison|everything|master(?:ing)?|formula|theory|tutorials?)(?![a-z])", re.I)
+
+# Music and DJing (YouTube only): DJ lessons and gear, making music, and music videos / sets.
+MUSIC_DJ = "Music and DJing"
+MUSIC_DJ_KINDS = [
+    ("DJ sets and mixes", r"dj[ ._\-]?set|boiler[ ._\-]?room|live[ ._\-]?set|(?:mix|mixtape)[ ._\-]?20\d\d|essential[ ._\-]?mix"),
+    ("Music videos", r"official[ ._\-]?(?:music[ ._\-]?)?video|official[ ._\-]?audio|lyrics?[ ._\-]?video|visuali[sz]er|"
+                     r"\((?:audio|lyrics)\)|music[ ._\-]?video"),
+    ("DJing", r"dj|djs|djing|deejay|beat[ ._\-]?match(?:ing)?|beat[ ._\-]?grids?|re[ ._\-]?grid|grid|rekordbox|serato|traktor|"
+              r"djuced|virtual[ ._\-]?dj|mixed[ ._\-]?in[ ._\-]?key|mix(?:ing)?[ ._\-]?in[ ._\-]?key|energy[ ._\-]?mixing|"
+              r"hot[ ._\-]?cues?|cue[ ._\-]?points?|phrase[ ._\-]?analysis|phrasing|beatsource|pioneer|ddj|cdj|"
+              r"turntabl\w*|(?<!from[ ._\-])scratch(?:ing)?|transitions?|mashups?|stems?"),
+    ("Making music", r"ableton|fl[ ._\-]?studio|logic[ ._\-]?pro|producer[ ._\-]?pal|producing|music[ ._\-]?production|"
+                     r"songwriting|song[ ._\-]?structure|music[ ._\-]?theory|chords?|basslines?|synths?|presets?|"
+                     r"samplesound|beat[ ._\-]?making|make (?:a )?beats?|mastering|vocals?|melod\w*|wingman|"
+                     r"subdivisions|phrases[ ._\-]?and[ ._\-]?periods|how to rap|building music"),
+]
+MUSIC_DJ_RES = [(n, re.compile(r"(?<![a-z0-9])(?:%s)(?![a-z])" % rx, re.I)) for n, rx in MUSIC_DJ_KINDS]
+
+
+# Music videos, concerts and live / DJ sets: their own folder at the top of the drive, from YouTube or anywhere.
+MUSIC_VIDEOS = "Music Videos"
+YT_OTHER = "YouTube videos"  # a YouTube download that's neither a lesson nor music
+MUSIC_VIDEO_RE = re.compile(
+    r"(?<![a-z0-9])(?:official[ ._\-]?(?:music[ ._\-]?)?video|official[ ._\-]?audio|lyrics?[ ._\-]?video|visuali[sz]er|"
+    r"music[ ._\-]?video|\((?:audio|lyrics|live)\)|\[live\]|dj[ ._\-]?set|live[ ._\-]?set|full[ ._\-]?set|b2b|"
+    r"boiler[ ._\-]?room|essential[ ._\-]?mix|(?:mix|mixtape)[ ._\-]?20\d\d|cercle|tiny[ ._\-]?desk|unplugged|"
+    r"in[ ._\-]?concert|concert|live[ ._\-]?(?:at|from|in)|live[ ._\-]?performance|"
+    r"coachella|tomorrowland|glastonbury|lollapalooza|ultra[ ._\-]?music[ ._\-]?festival|edc|burning[ ._\-]?man|"
+    r"festival|world[ ._\-]?tour|live[ ._\-]?stream)(?![a-z])", re.I)
+FILM_WORD_RE = re.compile(r"(?<![a-z])concert(?![a-z])", re.I)  # "The Concert (2009)" is a film: only with another sign
+
+
+def music_video(stem, youtube=True):
+    """A music video, concert or live set ('Fred again.. - Live Coachella 2023', 'Song (Official Video)').
+    Not when it's a lesson about one ('How to plan a DJ set'), and outside YouTube a bare 'concert' needs
+    another sign, so a film called The Concert stays a film."""
+    text = plain_title(stem).replace("_", " ").replace(".", " ")
+    hits = [m.group(0) for m in MUSIC_VIDEO_RE.finditer(text)]
+    if not hits or YT_LEARN_RE.search(text) or TUTORIAL_RE.search(text):
+        return False
+    if not youtube and all(FILM_WORD_RE.fullmatch(h.strip()) for h in hits):
+        return False
+    return True
+
+
+def music_dj_kind(stem):
+    """'How To Beatgrid Tracks In Rekordbox' -> 'DJing'; None when it isn't about music."""
+    stem = plain_title(stem).replace("_", " ")
+    for name, rx in MUSIC_DJ_RES:
+        if rx.search(stem):
+            return name
+    return None
+
+
+# A YouTube search as a folder name: "how to build a house" -> "House building".
+SEARCH_FILLER = set("""how to a an the for of in on with and my your i you do does can best easy easiest quick
+quickly simple guide tutorial tutorials course full beginner beginners lesson lessons step by tips tricks learn
+2020 2021 2022 2023 2024 2025 2026 2027 complete ultimate way ways start started getting""".split())
+SEARCH_VERBS = set("""build make fix cook paint draw design grow play mix produce edit use repair install clean bake
+sew knit plant wire weld frame tile plumb remodel renovate sing write record master code program sketch model
+render animate shoot film organize organise beatmatch scratch brew carve sand stain cut lay pour drywall""".split())
+
+
+def _ing(verb):
+    if verb.endswith("ie"):
+        return verb[:-2] + "ying"
+    if verb.endswith("e") and not verb.endswith("ee"):
+        return verb[:-1] + "ing"
+    if len(verb) <= 4 and re.match(r".*[^aeiou][aeiou][^aeiouwxy]$", verb):
+        return verb + verb[-1] + "ing"
+    return verb + "ing"
+
+
+def search_folder(query):
+    """The folders a YouTube search's videos go into, inside Tutorials: Music and DJing's kind or the program the
+    search names, else words from it ("how to build a house" -> ["House building"]). [] when nothing's left."""
+    if music_video(query or ""):
+        return [MUSIC_VIDEOS]  # (on its own: it's at the top of the drive, not in Tutorials)
+    music = music_dj_kind(query or "")
+    if music:
+        return [MUSIC_DJ, music]
+    subject = tutorial_subject(query or "")
+    if subject:
+        return [subject]
+    words = [w for w in re.findall(r"[a-z0-9']+", (query or "").lower()) if w not in SEARCH_FILLER]
+    if not words:
+        return []
+    if words[0] in SEARCH_VERBS and len(words) > 1:
+        words = words[1:] + [_ing(words[0])]
+    text = " ".join(words[:4])
+    return [safe(text[:1].upper() + text[1:])]
+
+
+def _folder_words(name):
+    return set(w.rstrip("s") for w in re.findall(r"[a-z0-9]+", (name or "").lower()) if w not in SEARCH_FILLER)
+
+
+def similar_folder(name, existing):
+    """An existing folder that means the same as name ("House building" ~ "Building a house"), or None."""
+    want = _folder_words(name)
+    for e in existing:
+        have = _folder_words(e)
+        if want and have and (want <= have or have <= want):
+            return e
+    return None
+
+
+def plan_youtube(name, stem):
+    """A YouTube download: music videos, concerts and sets go to Music Videos, music and DJ lessons to
+    Tutorials/Music and DJing/<kind>, other lessons to Tutorials/<program>, anything else to YouTube videos
+    (2.0.4: it was left on the phone)."""
+    clean = plain_title(stem).replace("_", " ").replace(".", " ")
+    file_name = safe(plain_title(PurePath(name).stem)) + PurePath(name).suffix
+    if music_video(stem):
+        return (MUSIC_VIDEOS, file_name)
+    if tutorial_subject(stem) == AI_MUSIC:
+        return ("Tutorials", AI_MUSIC, file_name)
+    music = music_dj_kind(stem)
+    if music in ("DJ sets and mixes", "Music videos"):  # those words alone, with a lesson word: still a lesson
+        music = "DJing" if music == "DJ sets and mixes" else "Making music"
+    if music:
+        return ("Tutorials", MUSIC_DJ, music, file_name)
+    subject = tutorial_subject(stem)
+    if subject or TUTORIAL_RE.search(clean) or YT_LEARN_RE.search(clean):
+        return ("Tutorials", safe(subject or "Other"), file_name)
+    return (YT_OTHER, file_name)
+
+
 def plan_tutorial(name, stem, folder):
     """('Tutorials', subject, name) or None."""
     sub = tutorial_folder(folder)
+    if sub is None and from_youtube(folder):
+        return plan_youtube(name, stem)
     if sub is None and not TUTORIAL_RE.search(plain_title(stem).replace("_", " ").replace(".", " ")) and \
             not (from_youtube(folder) and tutorial_subject(stem)):
         return None
     subject = sub or tutorial_subject(stem) or "Other"
     return ("Tutorials", safe(subject), safe(plain_title(PurePath(name).stem)) + PurePath(name).suffix)
+
+
+# A course folder ("Lynda - Programming Beats in Ableton Live 9", "Electronic Music Production in Ableton Live
+# (Level I)"): every file in it (lessons, exercise files, loops, project files) goes together to
+# Tutorials/<program>/<course>/, keeping its own sub-folders. A folder counts when it says so (Lynda,
+# Udemy, full course ...) or names a known program plus a lesson word.
+COURSE_WORD_RE = re.compile(
+    r"(?<![a-z])(?:level[ ._\-]*(?:[ivx]+|\d+)|lessons?|exercises?|exercise files|production|programming|songwriting|"
+    r"mixing|mastering|sound design|courses?|class(?:es)?|training|learn(?:ing)?|essentials|fundamentals|"
+    r"beginners?|intermediate|advanced|basics|workshop|bootcamp|academy)(?![a-z])", re.I)
+COURSE_JUNK_RE = re.compile(r"(?:downloaded from|follow us|firstuploads|tutsgalaxy|tgx|rarbg|visit|www\.|\.com\.txt$)", re.I)
+
+
+def _course_part(part):
+    text = part.replace("_", " ").replace(".", " ")
+    if TUTORIAL_FOLDER_RE.match(part.strip()):
+        return False
+    return bool(TUTORIAL_RE.search(text) or (tutorial_subject(text) and COURSE_WORD_RE.search(text)))
+
+
+def course_name(part):
+    """'Lynda.com.Songwriting.in.Ableton.Live-QUASAR- [FirstUploads]' -> 'Songwriting in Ableton Live'."""
+    text = re.sub(r"\[[^\]]*\]|\{[^}]*\}", " ", part)
+    text = re.sub(r"(?i)\.(?:rar|zip|7z)$", "", text)
+    text = re.sub(r"(?i)^(?:lynda(?:\.com)?|udemy|linkedin learning|skillshare|pluralsight)[ ._\-]*", "", text.strip())
+    text = re.sub(r"[ ._]+", " ", text)
+    text = re.sub(r"\s*-[A-Z0-9]{3,}\s*-?\s*$", "", text.strip())  # release group: "-QUASAR-"
+    text = re.sub(r"^[\s\-]+|[\s\-]+$", "", text)
+    return safe(plain_title(text) or part)
+
+
+def course_of(folder):
+    """(program, course, [sub-folders inside the course]) for a file inside a course folder, else None.
+    The outermost course folder wins, so a course's own "Lesson 3" folder stays inside it."""
+    parts = [p for p in re.split(r"[\\/]", folder or "") if p]
+    for i, part in enumerate(parts):
+        if _course_part(part):
+            text = part.replace("_", " ").replace(".", " ")
+            name = course_name(part)
+            # the archive's own name inside the course folder, or the same name again, isn't a sub-folder
+            subs = [safe(x) for x in parts[i + 1:] if not _course_part(x) and course_name(x) != name]
+            return (tutorial_subject(text) or "Other", name, subs)
+    return None
+
+
+def course_junk(name):
+    """A tracker's advert or release note in a course (.nfo, 'Torrent Downloaded from ....txt'): not moved."""
+    ext = PurePath(name).suffix.lower()
+    return ext in (".nfo", ".url", ".sfv", ".md5", ".exe", ".lnk") or (ext == ".txt" and bool(COURSE_JUNK_RE.search(name)))
 
 
 SMALL = {"a", "an", "the", "and", "of", "in", "on", "to", "for", "at", "by", "or"}
@@ -312,7 +513,7 @@ def parse_credits(stem):
 def parse_episode(stem):
     """Return (show_raw, season, episode_tag, absolute) or None.
     absolute is True for fansub numbering, "special" / "special?" for OVAs."""
-    m = TV_RE.match(stem) or TV_X_RE.match(stem)
+    m = TV_RE.match(stem) or TV_X_RE.match(stem) or TV_WORDS_RE.match(stem)
     if m and m.group("show").strip(" ._-"):
         ep = "S%02dE%02d" % (int(m.group("s")), int(m.group("e")))
         if m.groupdict().get("e2"):
@@ -326,7 +527,7 @@ def parse_episode(stem):
             tag += " - " + title  # "S00E01 - The Long Road Home": easy to check against TMDb
         return show, 0, tag, ("special" if n else "special?")
     spaced = re.sub(r"_+", " ", stem)
-    m = ANIME_RE.match(LEADING_TAGS_RE.sub("", spaced))
+    m = ANIME_RE.match(LEADING_TAGS_RE.sub("", spaced)) or ANIME_EP_RE.match(LEADING_TAGS_RE.sub("", spaced))
     if m and m.group("show").strip(" ._-"):
         return m.group("show"), 1, "S01E%02d" % int(m.group("e")), True
     return None
@@ -347,7 +548,7 @@ NOT_MUSIC_FOLDER_RE = re.compile(r"(?i)(?<![a-z])(?:podcasts?|audio ?books?|reco
 NOT_MUSIC_GENRE_RE = re.compile(r"(?i)podcast|audio ?book|spoken")
 GENERIC_FOLDER_RE = re.compile(r"(?i)^(?:music|my music|songs|audio|mp3s?|flacs?|albums?|downloads?|download|complete|completed|"
                                r"incoming|media|new|torrents?|real-debrid|shared?|sdcard|storage|emulated|0|various|misc|"
-                               r"[a-z]:|win-lib:|removable)$")
+                               r"[a-z]:|win-lib:|removable|videos?|movies|films|tv|tv shows|1dm|adm|idm)$")
 MUSIC_ROOT_RE = re.compile(r"(?i)^(?:music|my music|songs|[a-z]:)$")
 DISC_FOLDER_RE = re.compile(r"(?i)^(?:cd|disc|disk)[ ._\-]*(\d{1,2})$")
 # "2014.05.06 - Title" and "2013 - Title" are a date and an album, not an artist and an album.
@@ -462,6 +663,31 @@ def plan_music(name, folder="", tags=None, various=False, album_artist=""):
     return ("Music", safe(artist), safe(album or SINGLES), file_name), "music", note
 
 
+ACRONYM_RE = re.compile(r"^[A-Za-z]{3,8}$")
+
+
+def initials(title):
+    """"IASIP" from "It's Always Sunny in Philadelphia": the first letter of every word, upper case."""
+    return "".join(w[0] for w in re.findall(r"[A-Za-z0-9]+(?:'[A-Za-z]+)?", title or "")).upper()
+
+
+def is_acronym(show):
+    """A show name that is one short word, like IASIP or HIMYM (a file named by its fans' short name)."""
+    return bool(ACRONYM_RE.match(show or "")) and (show.isupper() or len(show) <= 6)
+
+
+def show_from_folder(show, folder):
+    """The full show name for a short one like "IASIP", taken from the download's folder name
+    ("It's Always Sunny in Philadelphia Season 1-14 - threesixtyp") when its words start with those letters.
+    None when the folder doesn't say."""
+    if not is_acronym(show):
+        return None
+    parent = re.split(r"[\\/]", (folder or "").rstrip("/\\"))[-1]
+    name = re.split(r"(?i)\s+(?:season|series|s\d{1,2}\b|complete)|\s*[\[(]|\s+-\s+", parent)[0].strip(" .-_")
+    name = re.sub(r"[._]+", " ", name).strip()
+    return name if name and " " in name and initials(name) == show.upper() else None
+
+
 def plan_name(name, folder=""):
     """Where a file called `name` belongs, relative to the destination.
     `folder` is the folder it's in (only used to decide if a PDF is a comic).
@@ -488,7 +714,8 @@ def plan_name(name, folder=""):
         return None, "document - PDFs/EPUBs are only moved from a Comics or Manga folder", ""
     if ext not in VIDEO and ext not in SUBS:
         return None, "not video/sub/comic", ""
-    if ext in VIDEO and "sample" in stem.lower():
+    if ext in VIDEO and re.search(r"(?<![a-z])sample(?![a-z])", stem.lower()) if from_youtube(folder) else \
+            ext in VIDEO and "sample" in stem.lower():
         return None, "sample", ""
     if ext in VIDEO or ext in SUBS:
         tut = plan_tutorial(name, stem, folder)
@@ -496,12 +723,15 @@ def plan_name(name, folder=""):
             return tut, "tutorial", ""
         if from_youtube(folder):
             return None, "YouTube download that isn't a tutorial - left where it is", ""
+        if ext in VIDEO and music_video(stem, youtube=False) and not (TV_RE.search(stem) or TV_X_RE.search(stem)):
+            return (MUSIC_VIDEOS, safe(plain_title(stem)) + ext), "tutorial", ""  # a concert or set, not a film
     if ext in VIDEO and CREDITS_RE.search(stem) and not re.search(r"(?i)(?<![a-z0-9])s00e\d{2}(?![0-9])", stem):
         # (an S00Exx name is one already sorted into Specials: treated like any episode below)
         cr = parse_credits(SITE_PREFIX_RE.sub("", stem))
         parent = re.split(r"[\\/]", (folder or "").rstrip("/\\"))[-1]
-        if not cr and parent and not re.match(r"(?i)^(?:extras?|bonus|specials?|nc|credits|op|ed|"
-                                              r"openings?|endings?|ncop|nced|creditless|textless)$", parent):
+        if not cr and parent and not GENERIC_FOLDER_RE.match(parent) and not re.match(r"(?i)^(?:extras?|bonus|specials?|nc|credits|op|ed|"
+                                              r"openings?|endings?|ncop|nced|creditless|textless|videos?|clips?|"
+                                              r"misc|others?|featurettes?|bonus features|extra features)$", parent):
             cr = parse_credits(SITE_PREFIX_RE.sub("", parent) + " " + stem)
         if not cr:
             return None, "opening/ending credits clip (no show name in the file name)", ""
@@ -519,6 +749,7 @@ def plan_name(name, folder=""):
     if ep:
         show_raw, season, tag, absolute = ep
         show, year = split_year(show_raw)
+        show = show_from_folder(show, folder) or show  # "IASIP S01E01" in an It's Always Sunny ... folder
         show_dir = safe("%s (%s)" % (show, year) if year else show)
         new = safe("%s %s%s" % (show_dir, tag, lang)) + ext
         note = {True: "absolute episode number - check the season",

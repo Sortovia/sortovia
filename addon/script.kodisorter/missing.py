@@ -75,9 +75,15 @@ def tvmaze_show(show):
     return _get("%s/singlesearch/shows?q=%s" % (TVMAZE, quote(title)))
 
 
+NEXT = {}  # 2.2.2: {maze id: the next episode's air date} from the last aired_episodes call
+
+
 def aired_episodes(maze_id, today):
     eps = _get("%s/shows/%d/episodes" % (TVMAZE, maze_id)) or []
     out = {}
+    later = sorted(e["airdate"] for e in eps if e.get("airdate") and e["airdate"] > today and
+                   e.get("type", "regular") == "regular" and e.get("season"))
+    NEXT[maze_id] = later[0] if later else ""
     for e in eps:
         if e.get("type", "regular") != "regular" or not e.get("number") or not e.get("season"):
             continue
@@ -87,8 +93,10 @@ def aired_episodes(maze_id, today):
     return out
 
 
-def find_missing(progress=None, cancelled=None):
-    """Returns (report_text, data). progress(i, n, title) is called per show."""
+def find_missing(progress=None, cancelled=None, skip=None):
+    """Returns (report_text, data). progress(i, n, title) is called per show. skip (2.2.1): {title: last scan's
+    entry} of finished shows you had every episode of - not looked up again, their last entry kept."""
+    skip = skip or {}
     today = time.strftime("%Y-%m-%d")
     shows = sorted(library_shows(), key=lambda s: s.get("title", "").lower())
     results, problems = [], []
@@ -97,6 +105,12 @@ def find_missing(progress=None, cancelled=None):
             problems.append("stopped after %d of %d shows" % (i, len(shows)))
             break
         title = show.get("title", "?")
+        if title in skip:
+            old = skip[title]
+            # 2.2.2: an entry that knows how many episodes you had is used only while you still have that many
+            if old.get("have_n") is None or len(owned_episodes(show["tvshowid"])) == old["have_n"]:
+                results.append(dict(old, skipped=True))
+                continue
         if progress:
             progress(i, len(shows), title)
         try:
@@ -112,11 +126,12 @@ def find_missing(progress=None, cancelled=None):
         seasons = sorted(set(s for s, _ in have if s > 0))
         missing = sorted(k for k in aired if k[0] in seasons and k not in have)
         other = sorted(set(s for s, _ in aired) - set(seasons))
-        results.append({"title": title, "tvmaze": maze.get("url"), "seasons": seasons,
+        results.append({"title": title, "tvmaze": maze.get("url"), "seasons": seasons, "status": maze.get("status"),
                         "year": show.get("year"), "ids": show.get("uniqueid") or {},
                         "missing": [{"season": s, "episode": e, "name": aired[(s, e)][0],
                                      "aired": aired[(s, e)][1]} for s, e in missing],
-                        "seasons_not_in_library": other})
+                        "seasons_not_in_library": other, "have_n": len(have), "checked": today,
+                        "next_air": NEXT.get(maze["id"], "")})
         time.sleep(0.3)  # stay well under TVmaze's rate limit
     data = {"date": today, "shows": results, "problems": problems}
     return report(data), data
@@ -143,7 +158,12 @@ def report(data, footer=""):
     n_missing = sum(len(r["missing"]) for r in results)
     lines = ["Missing episodes - %s" % time.strftime("%Y-%m-%d %H:%M"),
              "%d shows checked, %d with gaps, %d episodes missing (only aired episodes, "
-             "only in seasons you have)." % (len(results), len(gaps), n_missing), ""]
+             "only in seasons you have)." % (len(results), len(gaps), n_missing)]
+    held = sum(1 for r in results if r.get("skipped"))
+    if held:  # 2.2.2
+        lines.append("%d of them not looked up again: you have every episode so far (until the next one airs)."
+                     % held)
+    lines.append("")
     for r in gaps:
         lines.append("%s  (%d missing)" % (r["title"], len(r["missing"])))
         by_season = {}

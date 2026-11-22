@@ -61,6 +61,25 @@ class Backup(unittest.TestCase):
             return "OK"
         return {"limits": {"total": self.lib[method]}}
 
+    def test_changes_only_backup_has_no_export(self):
+        before = {"movie:a": {"playcount": 0}, "movie:gone": {}}
+        now = {"movie:a": {"playcount": 2}, "movie:new": {}}
+        ch = self.b.changes(before, now)
+        self.assertEqual(self.b.changes_line(ch), "1 added, 1 changed, 1 removed")
+        base = self.b.drive_dir("win-lib://removable/E:\\TV\\")
+        info, saved = self.b.make_backup([base], rpc=self.rpc, full=False, items=ch)
+        folder = self.real(base + info["made"] + "/")
+        self.assertEqual(sorted(os.listdir(folder)), ["MyVideos131.db", "backup-info.json", "changes.json"])
+        self.assertEqual(info["kind"], "changes")
+        self.assertFalse(self.b.is_full(base, info["made"]))
+
+    def test_snapshot_keys_items_by_file(self):
+        def rpc(method, params):
+            return {"movies": [{"movieid": 4, "label": "A", "title": "A", "file": "E:/a.mkv", "resume": {"position": 30.5, "total": 99}}],
+                    "tvshows": [], "episodes": []}
+        snap = self.b.snapshot(rpc)
+        self.assertEqual(snap, {"movie:E:/a.mkv": {"title": "A", "file": "E:/a.mkv", "resume": 30}})
+
     def test_counts_and_shrink(self):
         c = self.b.counts(self.rpc)
         self.assertEqual(c, {"movies": 40, "shows": 12, "episodes": 357})
@@ -68,14 +87,26 @@ class Backup(unittest.TestCase):
         self.assertEqual(self.b.shrunk(dict(c, episodes=300), c), "")
         self.assertEqual(self.b.shrunk(c, {}), "")  # no backup yet
 
+    def test_weekly_full_backup_skips_kodis_export(self):
+        """2.3.5: Kodi shows its own window for its export, so the weekly full backup saves the whole list instead."""
+        self.addCleanup(setattr, self.b, "export_xml", self.b.export_xml)
+        self.b.export_xml = lambda *a, **k: self.fail("Kodi's export was asked for")
+        sent = []
+        info, saved = self.b.make_backup([self.b.HOME_DIR], lambda st, files: sent.append([n for n, _ in files]) or True,
+                                         rpc=self.rpc, whole={"movie:a.mkv": {"playcount": 1}})
+        self.assertEqual(sent[-1], ["backup-info.json", "library.json", "MyVideos131.db"])
+        self.assertEqual(info["kind"], "full")
+        self.assertTrue(self.b.is_full(self.b.HOME_DIR, info["made"]))
+
     def test_backup_saved_everywhere_and_pruned(self):
         places = [self.b.HOME_DIR, self.b.drive_dir("win-lib://removable/E:\\TV\\")]
         self.assertEqual(places[1], "win-lib://removable/E:\\_Kodi library backups/")
         sent = []
+        self.addCleanup(setattr, self.b.time, "strftime", self.b.time.strftime)  # a global patch: put it back
         for i in range(7):
             self.b.time.strftime = lambda f, i=i: "2026-11-0%d 1200" % (i + 1)
             info, saved = self.b.make_backup(places, lambda st, files: sent.append((st, [n for n, _ in files])) or True,
-                                             rpc=self.rpc)
+                                             rpc=self.rpc, export=True)
         self.assertEqual(saved, places + ["phone"])
         self.assertEqual(sent[-1][1], ["videodb.xml", "backup-info.json", "MyVideos131.db"])
         home = self.real(self.b.HOME_DIR)

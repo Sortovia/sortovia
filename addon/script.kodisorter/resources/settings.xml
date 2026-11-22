@@ -13,8 +13,15 @@
     <setting id="rename_foreign" type="bool" label="32004" default="true"/>
     <setting id="convert_comics" type="bool" label="32033" default="true"/>
   </category>
+  <category label="32070">
+    <setting id="hide_dead" type="bool" label="32071" default="true"/>
+    <setting id="miss_whereto" type="bool" label="32072" default="false"/>
+  </category>
   <category label="32040">
     <setting id="context_auto" type="bool" label="32041" default="false"/>
+  </category>
+  <category label="32060">
+    <setting type="action" label="32061" action="RunPlugin(plugin://script.kodisorter/?action=genre_settings)" option="close"/>
   </category>
   <category label="32010">
     <setting id="use_phone" type="bool" label="32011" default="true"/>

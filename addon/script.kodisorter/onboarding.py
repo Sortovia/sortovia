@@ -13,6 +13,27 @@ import re
 KINDS = [("TV", "TV episodes"), ("MOVIE", "Movies"), ("COMIC", "Comics"), ("TUTORIAL", "Tutorials"), ("MUSIC", "Music")]
 ALL_KINDS = [k for k, _ in KINDS]
 
+# The free Android app that shares the phone's Download folder with Kodi (and does phone downloads)
+HELPER_LINK = "https://akaguyver.github.io/kodi-repo/app/"
+HELPER_ADDRESS = "akaguyver.github.io/kodi-repo/app"
+HELPER_STEPS = ("Get the free Sortovia Helper app on your Android phone.\n"
+                "1. Point the phone's camera at this code and tap the link. Or type this into the phone's browser:\n"
+                "[B]%s[/B]\n"
+                "2. Tap Download the app, then open the file. If the phone blocks it, the page shows what to "
+                "allow (Install unknown apps; Play Protect: More details > Install anyway).\n"
+                "3. Open Sortovia Helper, allow the Phone settings it lists, then tap Start sharing." % HELPER_ADDRESS)
+HELPER_CONNECT = ("Then connect Kodi to the phone:\n\n"
+                  "1. Put this device and the phone on the same Wi-Fi, or turn on the phone's Mobile hotspot and "
+                  "join it from this device.\n"
+                  "2. In Sortovia open Transfer / sort > Choose folders and choices > My phone over Wi-Fi.\n"
+                  "3. Type the password the Helper app shows (user name: kodi). Sortovia remembers it.\n\n"
+                  "This QR code is in Settings > Help > Get the phone app whenever you need it.")
+NEXT_STEPS = ("You're set up. To sort for the first time:\n\n"
+              "1. Open Transfer / sort (in the side bar on the left) > Choose folders and choices.\n"
+              "2. Pick where your downloads are, then the drive or folder they go to.\n"
+              "3. Read the plan, then choose Move now.\n\n"
+              "Afterwards, add your new TV and Movies folders to Kodi: Settings > Help > Add your folders to Kodi.")
+
 
 def unwrap(md):
     """Join lines the README wraps for GitHub back into one line per paragraph or list item,
@@ -138,7 +159,9 @@ def _save(path, data):
 
 class Onboarding(object):
     def __init__(self, addon_path, data_path, version, heading, checker=None, std_folder=None, kodi_lang="en",
-                 device_guess="other", set_phone=None):
+                 device_guess="other", set_phone=None, show_qr=None):
+        # show_qr(title, text, link): a QR code page for the phone's camera (None: text only)
+        self.show_qr = show_qr
         self.kodi_lang = kodi_lang
         # set_phone(bool): turns using a phone on or off on the settings page
         self.set_phone = set_phone
@@ -328,15 +351,26 @@ class Onboarding(object):
         """Welcome screen once. Returns after the person has seen it."""
         if self.state.get("welcomed"):
             return False
-        hello = ("Sortovia tidies your downloads into the folders Kodi understands:\n\n"
-                 "    TV\\Show\\Season 01\n    Movies\\Title (Year)\n    Comics\\Series\n    Tutorials\\Program\n\n"
-                 "It always shows you the plan first, and nothing moves until you say so.\n\n"
-                 "Sortovia began as a tool for Kodi on an Xbox, with a phone as the hotspot. It's now capable of much more: "
-                 "it's built for Kodi on other devices too, and adds comic tools, library backups, Real-Debrid downloads "
-                 "and importing files from your phone.\n\nEvery step is in the guide, under Help.")
+        intro = "Sortovia tidies your downloads into the folders Kodi understands:"
+        examples = ["TV\\Show\\Season 01", "Movies\\Title (Year)", "Comics\\Series", "Tutorials\\Program"]
+        notes = ("Nothing moves until you say so: Sortovia always shows you the plan first.\n\n"
+                 "Getting around: A selects, B goes back, and Left opens the side bar (Home, Search, Downloads, "
+                 "Transfer / sort, Music, Library, Settings).\n\n"
+                 "Next come a few quick questions. If you want to use an Android phone, you'll then get a QR code "
+                 "for the free Sortovia Helper app. Every step is in the guide: Settings > Help.")
         if returning:
-            hello = "New in this version: a welcome screen, a guide you can read on the TV, and a choice of what to sort.\n" + hello
-        dlg.ok("Welcome to %s" % self.heading, hello)
+            notes = ("New in this version: a welcome screen, a guide you can read on the TV, and a choice of what "
+                     "to sort.\n\n") + notes
+        title = "Welcome to %s" % self.heading
+        shown = False
+        if hasattr(dlg, "welcome"):  # the new look: a page with the logo, not a plain box
+            try:
+                shown = dlg.welcome(title, intro, examples, notes)
+            except Exception:
+                shown = False
+        if not shown:
+            hello = "%s\n\n    %s\n\n%s" % (intro, "\n    ".join(examples), notes)
+            dlg.ok(title, hello)
         self.choose_device(dlg)
         self.choose_kinds(dlg, first=True)
         self.choose_language(dlg)
@@ -350,8 +384,8 @@ class Onboarding(object):
                               nolabel="No", yeslabel="Yes")
             self.set_phone(bool(phone))
             if phone:
-                dlg.ok(self.heading, "Set the phone up when you're ready. The steps for Android and iPhone are under "
-                                     "Help > How to set up your phone.")
+                self.show_helper(dlg)
+        dlg.ok(self.heading, NEXT_STEPS)
         if dlg.yesno(self.heading, "Read the guide now? (features and how to get started)\n"
                                    "You can open it any time from the menu: Help.",
                      nolabel="Later", yeslabel="Read it"):
@@ -360,6 +394,20 @@ class Onboarding(object):
         self.state["seen_version"] = self.version
         self.save()
         return True
+
+    def show_helper(self, dlg):
+        """The Sortovia Helper app: a QR code with its address, then how to connect."""
+        shown = False
+        if self.show_qr:
+            try:
+                self.show_qr("Get the phone app", HELPER_STEPS, HELPER_LINK)
+                shown = True
+            except Exception:
+                shown = False
+        if not shown:
+            dlg.ok(self.heading, HELPER_STEPS.replace("Point the phone's camera at this code and tap the link. Or type",
+                                                      "Type").replace("[B]", "").replace("[/B]", ""))
+        dlg.ok(self.heading, HELPER_CONNECT)
 
     def whats_new(self, dlg):
         """After an update: the CHANGELOG lines since the last version seen."""
@@ -382,7 +430,8 @@ class Onboarding(object):
                                "What to sort (now: %s)" % self.wanted_line(),
                                "My library folders (now: %s)" % self.folders_line(),
                                "Your language (now: %s)" % self.language_line(),
-                               "Show the welcome screen again"])
+                               "Show the welcome screen again",
+                               "Get the phone app (QR code)"])
             if pick < 0:
                 return
             if pick == 0:
@@ -398,3 +447,5 @@ class Onboarding(object):
             elif pick == 5:
                 self.state.pop("welcomed", None)
                 self.first_run(dlg)
+            elif pick == 6:
+                self.show_helper(dlg)

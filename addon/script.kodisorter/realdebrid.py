@@ -5,6 +5,7 @@ enter it at real-debrid.com/device on your phone. (Or type an API token from
 real-debrid.com/apitoken.) The tokens are kept in Sortovia's addon_data.
 """
 import json
+import re
 import time
 
 API = "https://api.real-debrid.com/rest/1.0"
@@ -43,10 +44,13 @@ def _http(url, data=None, headers=None, timeout=30):
         from urllib2 import Request, urlopen, HTTPError
         from urllib import urlencode
     # bytes are a file being uploaded (a PUT); a dict is a form
-    body = data if isinstance(data, bytes) else (urlencode(data).encode() if data is not None else None)
+    # data "DELETE": a DELETE with no body
+    body = data if isinstance(data, bytes) else (urlencode(data).encode() if data not in (None, "DELETE") else None)
     req = Request(url, data=body, headers=dict({"User-Agent": "Sortovia"}, **(headers or {})))
     if isinstance(data, bytes):
         req.get_method = lambda: "PUT"
+    elif data == "DELETE":
+        req.get_method = lambda: "DELETE"
     try:
         resp = urlopen(req, timeout=timeout)
         try:
@@ -157,9 +161,29 @@ class RD(object):
             raise RDError("Real-Debrid didn't take that torrent")
         return tid
 
+    def delete(self, tid):
+        self.call("/torrents/delete/%s" % tid, "DELETE")
+
+    def has_ready(self, release):
+        """Add a torrent and keep it only if Real-Debrid already has the whole thing (ready to download now).
+        Returns its id, or None (and it's taken off Real-Debrid again)."""
+        tid = self.add_source(release)
+        info = self.call("/torrents/info/%s" % tid)
+        if info.get("status") == "waiting_files_selection":
+            self.call("/torrents/selectFiles/%s" % tid, {"files": "all"})
+            info = self.call("/torrents/info/%s" % tid)
+        if info.get("status") == "downloaded":
+            return tid
+        try:
+            self.delete(tid)
+        except RDError:
+            pass
+        return None
+
     def check(self, tid):
         """Moves a torrent along: ("wait", text), ("ready", files) or ("failed", text)."""
         info = self.call("/torrents/info/%s" % tid)
+        self.last = info  # for the caller: progress, to notice one that's stuck
         status = info.get("status")
         if status == "waiting_files_selection":
             self.call("/torrents/selectFiles/%s" % tid, {"files": "all"})
@@ -177,15 +201,43 @@ class RD(object):
             raise RDError("Real-Debrid couldn't unlock that link")
         return r["download"], r.get("filename") or "download", int(r.get("filesize") or 0)
 
+    def host_regexes(self):
+        """The patterns of every file-host link Real-Debrid can unlock (Rapidgator, Nitroflare ...)."""
+        return self.call("/hosts/regex") or []
+
     def history(self):
         return self.call("/downloads?limit=50")
 
 
 def _files_of(info):
+    """[(name, size, link)]. Real-Debrid gives one link per chosen file, except for torrents with many files,
+    which it packs into one archive (or a few parts): then there are fewer links than files, and pairing them
+    up would label the whole album's archive with its first song's name."""
     files = [f for f in info.get("files", []) if f.get("selected")]
     links = info.get("links") or []
+    if links and len(links) < len(files):
+        total = sum(f.get("bytes", 0) for f in files)
+        base = info.get("filename") or "Torrent"
+        if len(links) == 1:
+            return [("%s (packed: all %d files)" % (base, len(files)), total, links[0])]
+        return [("%s (packed part %d of %d, %d files in all)" % (base, i + 1, len(links), len(files)),
+                 total // len(links), link) for i, link in enumerate(links)]
     return [(f["path"].strip("/").split("/")[-1], f.get("bytes", 0), links[i])
             for i, f in enumerate(files) if i < len(links)]
+
+
+def is_packed(name):
+    return " (packed" in name
+
+
+def first_look(rd, tid):
+    """Right after sending: (False, reason) when Real-Debrid has already given up on it (dead magnet, error,
+    virus), else (True, status text)."""
+    info = rd.call("/torrents/info/%s" % tid)
+    status = info.get("status")
+    if status in FAILED:
+        return False, STATUS.get(status, status)
+    return True, STATUS.get(status, status or "?")
 
 
 def torrent_lines(t):
@@ -197,3 +249,38 @@ def torrent_lines(t):
 
 def is_video(name):
     return name.lower().endswith(VIDEO_EXTS)
+
+
+def compile_hosts(patterns):
+    """Real-Debrid's patterns are written like JavaScript (/.../i): as Python regexes, skipping any that don't fit."""
+    out = []
+    for p in patterns or []:
+        m = re.match(r"^/(.*)/([a-z]*)$", p or "", re.S)
+        body, flags = (m.group(1), m.group(2)) if m else (p, "")
+        try:
+            out.append(re.compile(body, re.I if "i" in flags else 0))
+        except re.error:
+            pass
+    return out
+
+
+LINK_RE = re.compile(r"""https?://[^\s"'<>\[\]{}|\\^`]+""", re.I)
+
+
+def find_links(text, hosts):
+    """Every link in a page or feed item that Real-Debrid can unlock, once each, in the order they appear."""
+    text = (text or "").replace("&amp;", "&").replace("&#38;", "&")
+    seen, out = set(), []
+    for m in LINK_RE.finditer(text):
+        url = m.group(0).rstrip(".,);:!?")
+        if url not in seen and any(h.match(url) or h.search(url) for h in hosts):
+            seen.add(url)
+            out.append(url)
+    return out
+
+
+def link_label(url):
+    """'rapidgator.net - Artist_-_Album.rar' for a file-host link."""
+    host = re.sub(r"^https?://(www\.)?", "", url).split("/")[0]
+    name = url.rstrip("/").split("/")[-1].replace(".html", "")
+    return "%s - %s" % (host, name)

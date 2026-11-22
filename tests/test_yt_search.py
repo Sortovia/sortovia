@@ -44,3 +44,32 @@ class Search(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SpaceGuard(unittest.TestCase):
+    """The phone helper pauses downloads before the phone fills, and carries on only the ones it paused."""
+
+    def test_pause_then_resume(self):
+        calls = []
+
+        def call(method, *a):
+            calls.append((method,) + a)
+            if method == "aria2.tellActive":
+                return [{"gid": "a1"}]
+            if method == "aria2.tellWaiting":
+                return [{"gid": "w1", "status": "waiting"}, {"gid": "p1", "status": "paused"}]
+            return "OK"
+        h.SPACE.update(paused=[], low=False)
+        real = h.settings
+        h.settings = lambda: {}
+        self.addCleanup(setattr, h, "settings", real)
+        h.space_guard(free=3 * h.GB, call=call)
+        self.assertTrue(h.SPACE["low"])
+        self.assertEqual(h.SPACE["paused"], ["a1", "w1"])  # p1 was paused by hand
+        calls.clear()
+        h.space_guard(free=6 * h.GB, call=call)  # above 5 but not 7: still waits (new ones paused too)
+        self.assertTrue(h.SPACE["low"])
+        h.space_guard(free=8 * h.GB, call=call)
+        self.assertFalse(h.SPACE["low"])
+        self.assertIn(("aria2.unpause", "a1"), calls)
+        self.assertNotIn(("aria2.unpause", "p1"), calls)

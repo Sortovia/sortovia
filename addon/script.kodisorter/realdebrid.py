@@ -136,8 +136,8 @@ class RD(object):
     def user(self):
         return self.call("/user")
 
-    def torrents(self):
-        return self.call("/torrents?limit=100")
+    def torrents(self, limit=100):
+        return self.call("/torrents?limit=%d" % limit)
 
     def torrent_files(self, tid):
         """[(name, size, restricted link)] for the files of a finished torrent."""
